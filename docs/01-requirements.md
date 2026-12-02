@@ -81,7 +81,7 @@ flowchart LR
 |---|---|---|
 | FR-20 | Tra cứu vé bằng mã | S |
 | FR-21 | Check-in vé (chặn vé đã dùng, sai suất, suất đã qua) | S |
-| FR-22 | Quét QR bằng camera | C |
+| FR-22 | Quét QR bằng camera (nâng từ Could lên Should, làm xong 02/12/2026) | S |
 
 ### 4.4 Quản trị viên
 | Mã | Tính năng | Ưu tiên |

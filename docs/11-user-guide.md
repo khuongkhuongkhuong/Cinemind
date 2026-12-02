@@ -75,6 +75,7 @@ Sau khi đăng nhập, bấm bong bóng ở góc phải để hỏi phim, suất
 
 ![Soát vé](images/06-soat-ve.jpg)
 
+0. Có thể bấm **Quét QR bằng camera**, đưa mã QR trên vé của khách vào khung hình: hệ thống tự tra cứu khi đọc được (cần cho phép dùng camera; trên điện thoại phải mở trang bằng HTTPS). Camera tự tắt sau khi quét.
 1. Ô nhập đã được chọn sẵn. **Quét mã QR bằng máy đọc** (máy "gõ" nội dung rồi nhấn Enter) hoặc **gõ mã vé** (có hay không có dấu gạch, chữ hoa hay thường đều được).
 2. Kết quả hiện ngay:
    - **✅ HỢP LỆ**: hiện phim, rạp, phòng, giờ chiếu, danh sách ghế và cảnh báo độ tuổi (nếu có). Bấm **CHECK-IN** để xác nhận cho khách vào.
