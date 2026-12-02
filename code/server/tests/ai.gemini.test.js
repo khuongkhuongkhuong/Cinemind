@@ -85,7 +85,7 @@ test('complete: gửi đúng địa chỉ, khóa nằm trong HEADER (không tron
   const { f, llm: g } = llm([answer([{ text: 'Xin chào!' }])]);
   const r = await g.complete(ARGS);
   const [call] = f.calls;
-  assert.equal(call.url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent');
+  assert.equal(call.url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent');
   assert.ok(!call.url.includes('khoa-gia'));
   assert.equal(call.headers['x-goog-api-key'], 'khoa-gia');
   assert.deepEqual(call.body.systemInstruction, { parts: [{ text: 'Bạn là trợ lý' }] });
@@ -127,9 +127,9 @@ test('⭐ lỗi HTTP: thử lại MỘT lần với 429 / 503; lỗi khác khôn
 });
 
 test('chọn nhà cung cấp: AI_PROVIDER nếu có; không thì theo khóa (ưu tiên Anthropic); thiếu khóa của bên được chọn = tắt; nhãn không chứa khóa', () => {
-  const base = { AI_MODEL: 'claude-sonnet-5-5', AI_EFFORT: 'low', AI_REFUSAL_FALLBACK: true, GEMINI_MODEL: 'gemini-flash-latest' };
+  const base = { AI_MODEL: 'claude-sonnet-5-5', AI_EFFORT: 'low', AI_REFUSAL_FALLBACK: true, GEMINI_MODEL: 'gemini-flash-lite-latest' };
   assert.equal(createConfiguredLlm(base), null);
-  assert.match(createConfiguredLlm({ ...base, GEMINI_API_KEY: 'g-secret' }).label, /^Gemini, mô hình gemini-flash-latest$/);
+  assert.match(createConfiguredLlm({ ...base, GEMINI_API_KEY: 'g-secret' }).label, /^Gemini, mô hình gemini-flash-lite-latest$/);
   assert.match(createConfiguredLlm({ ...base, ANTHROPIC_API_KEY: 'a-secret' }).label, /^Anthropic/);
   assert.match(createConfiguredLlm({ ...base, ANTHROPIC_API_KEY: 'a-secret', GEMINI_API_KEY: 'g-secret' }).label, /^Anthropic/);
   assert.match(createConfiguredLlm({ ...base, ANTHROPIC_API_KEY: 'a-secret', GEMINI_API_KEY: 'g-secret', AI_PROVIDER: 'gemini' }).label, /^Gemini/);
@@ -140,6 +140,6 @@ test('chọn nhà cung cấp: AI_PROVIDER nếu có; không thì theo khóa (ưu
 test('cấu hình: AI_PROVIDER chỉ nhận anthropic / gemini; GEMINI_MODEL có mặc định', () => {
   const BASE = { DATABASE_URL: 'x', JWT_ACCESS_SECRET: 'x'.repeat(16), JWT_REFRESH_SECRET: 'y'.repeat(16) };
   const ok = parseEnv({ ...BASE, GEMINI_API_KEY: 'k', AI_PROVIDER: 'gemini' });
-  assert.deepEqual([ok.success, ok.data.GEMINI_MODEL, ok.data.AI_PROVIDER], [true, 'gemini-flash-latest', 'gemini']);
+  assert.deepEqual([ok.success, ok.data.GEMINI_MODEL, ok.data.AI_PROVIDER], [true, 'gemini-flash-lite-latest', 'gemini']);
   assert.equal(parseEnv({ ...BASE, AI_PROVIDER: 'openai' }).success, false);
 });
