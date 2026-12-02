@@ -14,7 +14,8 @@
     "db:fetch-movies": "node --env-file=.env scripts/fetch-tmdb.js",
     "db:seed": "node --env-file=.env prisma/seed.js",
     "db:demo": "node --env-file=.env scripts/seed-demo-orders.js",
-    "db:extend": "node --env-file=.env scripts/extend-showtimes.js"
+    "db:extend": "node --env-file=.env scripts/extend-showtimes.js",
+    "ai:check": "node --env-file=.env scripts/check-llm.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.12.0",
