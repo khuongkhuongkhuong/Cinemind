@@ -32,11 +32,13 @@ import RegisterPage from '@/pages/auth/RegisterPage';
 import VerifyEmailPage from '@/pages/auth/VerifyEmailPage';
 import ForgotPasswordPage from '@/pages/auth/ForgotPasswordPage';
 import { ForbiddenPage, NotFoundPage } from '@/pages/common/StatusPages';
+import RouteErrorPage from '@/pages/common/RouteErrorPage';
 
 // Khai báo toàn bộ route của khách hàng (05-ui-pages.md). Các nhóm có đăng nhập sẽ bọc bằng <RequireAuth /> khi thêm trang.
 export const routes = [
   {
     element: <MainLayout />,
+    errorElement: <RouteErrorPage />, // trang lỗi tiếng Việt thay màn hình lỗi mặc định của React Router
     children: [
       { index: true, element: <HomePage /> },
       { path: 'movies', element: <MoviesPage /> },
@@ -73,6 +75,7 @@ export const routes = [
 export const adminRoutes = [
   {
     element: <RequireAuth />,
+    errorElement: <RouteErrorPage />,
     children: [{
       element: <RequireRole roles={['ADMIN']} />,
       children: [{
