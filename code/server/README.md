@@ -44,6 +44,10 @@ Mật khẩu chung của ba tài khoản: xem hằng `DEMO_PASSWORD` ở đầu 
 
 Mã khuyến mãi mẫu: `CINE10` (giảm 10%, tối đa 30.000đ, đơn từ 100.000đ), `GIAM30K` (giảm 30.000đ, đơn từ 200.000đ), `FIRST50` (giảm 50.000đ, đơn từ 150.000đ, 100 lượt).
 
+### Trợ lý AI: chọn Claude hoặc Gemini
+
+Đặt **một** trong hai khóa vào `.env` (xem `.env.example`): `ANTHROPIC_API_KEY` (trả phí) hoặc `GEMINI_API_KEY` (gói miễn phí tại aistudio.google.com). Có cả hai thì đặt `AI_PROVIDER=anthropic` hoặc `gemini`. Chạy `npm run ai:check` để xác nhận trước khi bật demo. Log khởi động ghi "Trợ lý AI: BẬT (…)" kèm nhà cung cấp và mô hình, không in khóa.
+
 ### Gửi email (xác minh tài khoản, quên mật khẩu)
 
 Để trống `MAIL_USER` và `MAIL_APP_PASSWORD` thì **mã được in ra cửa sổ server** (chỉ khi phát triển), đủ để thử và demo. Muốn gửi thư thật bằng Gmail: bật xác minh 2 bước cho tài khoản Google, tạo "mật khẩu ứng dụng", điền hai biến trên vào `.env` rồi chạy lại server. Địa chỉ `@example.com` / `.test` không bao giờ được gửi thật.
@@ -139,6 +143,8 @@ Quy tắc kiến trúc và các bất biến cốt lõi (chống trùng ghế b�
 | `npm run db:migrate` | Tạo/áp migration sau khi sửa schema (**sửa `docs/schema.prisma` trước!**) |
 | `npm run db:fetch-movies` | Lấy phim thật từ TMDB vào file dữ liệu seed |
 | `npm run db:seed` | Xóa và nạp lại dữ liệu mẫu |
+| `npm run db:extend` | Nối dài lịch chiếu mẫu **không xóa dữ liệu** (thêm suất cho các ngày chưa có lịch; `-- --days 30`, `-- --dry-run`) |
+| `npm run ai:check` | Thử trợ lý AI với khóa thật (tốn vài token): gọi một công cụ hai lượt, in kết quả, không in khóa |
 | `npm run db:demo` | Thêm khách hàng + 45 đơn đã bán (doanh thu 14 ngày) để demo; `-- --only-live` tạo suất soát vé sau ~25 phút (xem docs/09) |
 | `npm run db:studio` | Xem dữ liệu bằng giao diện web |
 | `npm run db:clean-test` | Dọn dữ liệu rác nếu test bị ngắt giữa chừng |

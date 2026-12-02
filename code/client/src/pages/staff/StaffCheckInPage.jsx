@@ -4,6 +4,7 @@ import { normalizeError, errorMessage } from '@/api/errors';
 import { formatDateTime } from '@/lib/format';
 import { audioLabel, formatLabel } from '@/lib/movies';
 import { checkInReasonText, formatTicketCode, normalizeTicketCode } from '@/lib/tickets';
+import QrScanner from '@/components/staff/QrScanner';
 import AgeBadge from '@/components/ui/AgeBadge';
 import Button from '@/components/ui/Button';
 
@@ -36,22 +37,33 @@ export default function StaffCheckInPage() {
   const lookup = useLookupTicket();
   const checkIn = useCheckIn();
   const inputRef = useRef(null);
+  const [scanning, setScanning] = useState(false);
 
   useEffect(() => inputRef.current?.focus(), []);
 
   const code = normalizeTicketCode(text);
 
-  const search = async (e) => {
-    e.preventDefault();
-    if (!code) return;
+  const find = (rawCode) => {
     setResult(null);
-    lookup.mutate(code, {
+    lookup.mutate(rawCode, {
       onSuccess: (data) => setResult({ kind: 'lookup', data }),
       onError: (err) => {
         const n = normalizeError(err);
         setResult({ kind: 'error', message: n.code === 'NOT_FOUND' ? 'Không tìm thấy vé với mã này.' : errorMessage(err) });
       },
     });
+  };
+
+  const search = (e) => {
+    e.preventDefault();
+    if (code) find(code);
+  };
+
+  /** Camera đọc được mã vé: điền vào ô nhập (nhân viên thấy mã đã quét) và tra cứu luôn. */
+  const onScanned = (scanned) => {
+    setScanning(false);
+    setText(scanned);
+    find(normalizeTicketCode(scanned));
   };
 
   const doCheckIn = () => {
@@ -69,6 +81,7 @@ export default function StaffCheckInPage() {
   };
 
   const next = () => { setText(''); setResult(null); inputRef.current?.focus(); };
+  const openCamera = () => { setResult(null); setScanning(true); };
 
   return (
     <div className="mx-auto max-w-xl space-y-6">
@@ -84,8 +97,12 @@ export default function StaffCheckInPage() {
           />
           <Button type="submit" size="lg" loading={lookup.isPending} disabled={!code}>Tra cứu</Button>
         </div>
-        <p className="text-xs text-ink-300">Gõ mã (có hoặc không có dấu gạch) hoặc dùng đầu đọc QR để dán vào ô này.</p>
+        <p className="text-xs text-ink-300">Gõ mã (có hoặc không có dấu gạch), dùng đầu đọc QR, hoặc quét bằng camera.</p>
       </form>
+
+      {scanning
+        ? <QrScanner onCode={onScanned} onClose={() => setScanning(false)} />
+        : <Button variant="secondary" size="lg" className="w-full" onClick={openCamera}>Quét QR bằng camera</Button>}
 
       <div aria-live="polite">
         {result?.kind === 'error' && (
