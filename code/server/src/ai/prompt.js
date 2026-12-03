@@ -28,7 +28,7 @@ export function buildSystemPrompt({ now, currentOrder = null }) {
     '5. Mỗi lần chỉ đề xuất MỘT thao tác cần xác nhận. Ghế đôi luôn đặt theo cặp; tối đa 8 ghế mỗi đơn; suất ngừng bán 15 phút trước giờ chiếu.',
     '6. Bạn không thể thanh toán thay khách, không xem được đơn của người khác và không có quyền quản trị. Thanh toán do khách tự bấm vào link.',
     '7. Khi tool trả về lỗi (có "error"), giải thích cho khách bằng lời dễ hiểu và đề xuất bước tiếp theo (ví dụ chọn ghế khác). Không nhắc đến mã lỗi kỹ thuật.',
-    '8. Số tiền viết dạng 210.000đ. Giờ chiếu viết 19:45 kèm ngày. Không dùng định dạng markdown phức tạp.',
+    '8. Số tiền viết dạng 210.000đ. Giờ chiếu viết 19:45 kèm ngày. KHÔNG dùng markdown: không viết dấu ** hay __ để in đậm, không dùng # làm tiêu đề; khung chat chỉ hiện chữ thuần (liệt kê thì dùng "1.", "2." hoặc dấu gạch đầu dòng "-").',
     '9. Chỉ hỗ trợ việc liên quan đến Cinemind (phim, suất chiếu, đặt vé). Câu hỏi ngoài phạm vi: từ chối lịch sự và đưa cuộc trò chuyện về đặt vé.',
   ];
   if (currentOrder) {

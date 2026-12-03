@@ -135,6 +135,8 @@ Kiểm bằng **mô hình giả có kịch bản** (không gọi LLM thật): `t
 | Luồng đặt vé trọn vẹn qua HTTP: chat → hộp xác nhận → xác nhận → đơn `AI_CHAT` thật → nạp lại phiên → đóng phiên | `ai.http` | Đạt |
 | Kiến trúc: `ai/` không import Prisma, không đụng `req`/`res` | `architecture.test.js` | Đạt |
 
+**Kiểm với mô hình thật (Gemini, 02/12/2026), thử tay:** `npm run ai:check` đạt; hội thoại hai lượt (hỏi phim đang chiếu ở Đà Nẵng, xin 2 ghế liền nhau tối nay) trả lời đúng dữ liệu hệ thống (3 giây và 4,7 giây), tạo **hộp xác nhận** với tóm tắt do server sinh (ghế E6, E7, 180.000đ), và **không giữ ghế** khi chưa xác nhận (0 đơn đang giữ). Chưa đo tỉ lệ thành công trên nhiều hội thoại; chưa thử xác nhận, thanh toán qua chat và các câu tấn công (tiêm lệnh) với mô hình thật.
+
 **Kiểm tra chất lượng bộ test AI (mutation):** 17 đột biến vào các bất biến trên (chạy tool ghi ngay, bỏ "nhận phần" khi xác nhận, bỏ kiểm chủ phiên / hết hạn / `actionId`, bỏ giới hạn tần suất, lộ lỗi LLM thô, lộ tham số nội bộ…) — **17/17 bị test bắt**; thêm 8 đột biến cho lớp HTTP (bỏ đăng nhập, bỏ đọc lại trạng thái tài khoản, bỏ `.strict()`, lấy `userId` từ body, bỏ kiểm id…) — **8/8 bị bắt**.
 
 ## 4. Kiểm thử đã áp dụng thêm (ngoài đối chiếu yêu cầu)

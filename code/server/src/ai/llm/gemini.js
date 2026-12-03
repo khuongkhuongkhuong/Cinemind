@@ -9,7 +9,7 @@
 
 import { randomUUID } from 'node:crypto';
 
-export const DEFAULT_GEMINI_MODEL = 'gemini-flash-latest'; // bí danh luôn trỏ bản Flash mới nhất; đổi bằng GEMINI_MODEL
+export const DEFAULT_GEMINI_MODEL = 'gemini-flash-lite-latest'; // bí danh trỏ bản Flash Lite mới nhất: nhanh (< 1 giây). "gemini-flash-latest" thử ngày 02/12/2026 bị quá tải / chậm; đổi bằng GEMINI_MODEL
 export const REFUSAL_TEXT = 'Mình không thể hỗ trợ yêu cầu này. Bạn thử diễn đạt khác, hoặc đặt vé trực tiếp trên trang nhé.';
 const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
 const SIGNATURE_SEPARATOR = '|';
