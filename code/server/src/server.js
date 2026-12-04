@@ -12,6 +12,6 @@ if (ai) setLlm(ai.llm);
 app.listen(env.PORT, () => {
   console.log(`Cinemind server chạy tại http://localhost:${env.PORT}/api/v1`);
   if (devRoutesEnabled) console.warn('[CẢNH BÁO] Cổng giả lập thanh toán /dev đang BẬT: ai cũng đánh dấu được đơn đã trả tiền. Chỉ dùng khi phát triển/demo.');
-    console.log(ai ? `Trợ lý AI: BẬT (${ai.label})` : 'Trợ lý AI: TẮT (chưa có ANTHROPIC_API_KEY hoặc GEMINI_API_KEY trong .env)');
+    console.log(ai ? `Trợ lý AI: BẬT (${ai.label})` : 'Trợ lý AI: TẮT (chưa có GEMINI_API_KEY trong .env)');
   startExpireOrdersJob(); // chỉ bật khi chạy server thật (test import app.js nên không chạy job)
 });

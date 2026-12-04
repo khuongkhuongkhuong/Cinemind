@@ -120,13 +120,13 @@ Các câu hỏi mở ở bản 1.0 nay đã có câu trả lời. Muốn đổi 
 
 | # | Câu hỏi | Quyết định | Lý do |
 |---|---|---|---|
-| D1 | Nhà cung cấp LLM, cách gọi tool | **Claude qua Anthropic API**, dùng *tool use* (function calling). Mô hình cấu hình bằng `AI_MODEL` (mặc định `claude-sonnet-5-5`); khóa `ANTHROPIC_API_KEY` chỉ nằm ở `.env` của **server** | Gọi tool ổn định; đổi mô hình chỉ cần đổi một biến. Khóa không bao giờ ra frontend |
+| D1 | Nhà cung cấp LLM, cách gọi tool | **Gemini (Google)** qua REST `generateContent`, dùng *function calling* (cập nhật 04/12/2026; bản đầu thiết kế dùng Claude / Anthropic, **đã bỏ**). Mô hình: `GEMINI_MODEL` (mặc định `gemini-flash-lite-latest`); khóa `GEMINI_API_KEY` chỉ nằm ở `.env` của **server** | Gemini có **gói miễn phí** nên không phải trả tiền cho đồ án; `gemini-flash-lite-latest` trả lời dưới 1 giây (`gemini-flash-latest` thử ngày 02/12/2026 bị quá tải). Giao diện `llm.complete(...)` vẫn không phụ thuộc nhà cung cấp nên sau này đổi bên khác chỉ cần thêm một bộ chuyển. Khóa không bao giờ ra frontend |
 | D2 | Khách chưa đăng nhập có chat được không | **Phải đăng nhập** (USER trở lên). Chưa đăng nhập thì khung chat chỉ mời đăng nhập | Mọi thao tác đặt vé cần `userId`; tránh người lạ tiêu tốn chi phí LLM; đơn giản và an toàn hơn cho MVP |
 | D3 | Hiển thị kết quả trong chat | **Chữ + thẻ có cấu trúc**: phản hồi gồm `text` và (tùy lúc) `order`, `paymentUrl`, `pendingAction`. Frontend vẽ thẻ đơn hàng bằng component có sẵn (`OrderSummary`) và nút bấm | Khách thấy số tiền / ghế chính xác do **server** trả, không phải do LLM "viết lại" |
 | D4 | Redis | **Không dùng**. Giới hạn tần suất trong bộ nhớ (như rate limit hiện có); lịch sử lưu ở PostgreSQL (`ChatMessage`) | Đúng ràng buộc "chưa dùng Redis" của dự án |
-| D1a | Nhà cung cấp LLM thứ hai (02/12/2026) | Thêm bộ chuyển **Gemini** (`ai/llm/gemini.js`, gọi REST `generateContent`); chọn bằng `AI_PROVIDER` hoặc tự chọn theo khóa có trong `.env` (`ai/llm/factory.js`, ưu tiên Anthropic). Mô hình Gemini: `GEMINI_MODEL` (mặc định `gemini-flash-lite-latest`). **Giao diện `complete` không đổi** nên vòng lặp Agent, 14 tool, hộp xác nhận, giới hạn tần suất giữ nguyên | Gemini có gói miễn phí nên không cần trả tiền để chạy thử. **Đã kiểm với khóa thật ngày 02/12/2026**: `npm run ai:check` đạt (gọi công cụ hai lượt); hội thoại hỏi phim và xin 2 ghế liền nhau chạy đúng, chỉ ra hộp xác nhận, chưa giữ ghế. `gemini-flash-latest` bị quá tải nên mặc định là `gemini-flash-lite-latest` (dưới 1 giây; có thể tự thêm chi tiết không có trong dữ liệu, đáng chú ý khi demo) |
+| D1a | Kết quả thử thật (02 – 03/12/2026) | `npm run ai:check` đạt (gọi công cụ hai lượt); hội thoại hỏi phim và xin 2 ghế liền nhau chạy đúng, ra hộp xác nhận, chưa giữ ghế khi chưa xác nhận. Mô hình nhẹ **có thể tự thêm chi tiết không có trong dữ liệu** (đáng chú ý khi demo); hạn mức miễn phí thấp | Chưa đo tỉ lệ thành công trên nhiều hội thoại |
 | D5 | Streaming | **Chưa** (trả lời nguyên khối). Có thể thêm sau nếu dư thời gian | Giảm độ phức tạp; vẫn đủ cho demo |
-| D6 | Kiểm thử khi chưa / không có khóa | Lớp gọi LLM tách riêng sau một giao diện `llm.complete(...)`; test dùng **mô hình giả** có kịch bản. Mô hình thật chỉ chạy khi có `ANTHROPIC_API_KEY` | Test nhanh, ổn định, miễn phí; vẫn kiểm được toàn bộ logic quanh LLM |
+| D6 | Kiểm thử khi chưa / không có khóa | Lớp gọi LLM tách riêng sau một giao diện `llm.complete(...)`; test dùng **mô hình giả** có kịch bản và `fetch` giả cho bộ chuyển Gemini. Mô hình thật chỉ chạy khi có `GEMINI_API_KEY` | Test nhanh, ổn định, miễn phí; vẫn kiểm được toàn bộ logic quanh LLM |
 
 ## 8. ⭐ Xác nhận do SERVER cưỡng chế (không tin "khách đã đồng ý" do LLM tự nói)
 
@@ -164,7 +164,8 @@ Quy tắc:
 ```
 server/src/
 ├── ai/
-│   ├── llm/anthropic.js     # gọi Anthropic API (thật)
+│   ├── llm/gemini.js        # gọi Gemini API (thật)
+│   ├── llm/factory.js       # nối LLM thật khi có khóa (nơi duy nhất đọc khóa)
 │   ├── llm/fake.js          # mô hình giả có kịch bản, dùng trong test
 │   ├── tools.js             # khai báo tool (JSON schema) + ánh xạ sang service + phân loại đọc / ghi
 │   ├── agent.js             # vòng lặp: LLM → tool đọc → ... → câu trả lời / pendingAction
@@ -210,21 +211,19 @@ Một số tool trong mục 2 chưa có service tương ứng, hoặc tên khác
 | 2 | Service còn thiếu: `findShowtimes`, `suggestSeats`, `source` cho `holdSeats`, các bộ bọc tìm kiếm | Không | Test từng service (đồng thời, ghế liền nhau, ghế đôi) |
 | 3 | `ai/tools.js`, `ai/agent.js`, `services/chat.service.js`, lưu hội thoại; mô hình giả | Không | Test vòng lặp: tool đọc chạy, tool ghi chỉ tạo `pendingAction` |
 | 4 | `POST /ai/chat`, `/ai/confirm`, `GET/DELETE /ai/sessions/:id` + cơ chế xác nhận, giới hạn tần suất | Không | Test HTTP + test tấn công (tự xác nhận, phát lại `actionId`, đơn người khác, tiêm lệnh) |
-| 5 | Nối **Anthropic thật** (`ai/llm/anthropic.js`), thử hội thoại thật, chỉnh prompt | **Có** | Hội thoại đặt vé trọn vẹn |
+| 5 | Nối **Gemini thật** (`ai/llm/gemini.js`), thử hội thoại thật, chỉnh prompt | **Có** | Hội thoại đặt vé trọn vẹn |
 | 6 | Giao diện chat (bong bóng nổi), thẻ đơn hàng, nút xác nhận | Không (dùng mô hình giả để làm UI) | Test component + chạy thật |
 | 7 | Rà bảo mật, số liệu cho báo cáo (tỉ lệ đặt vé qua AI, số lượt gọi tool, độ trễ), cập nhật docs/10 | Có | Bảng kết quả |
 
-**Tiến độ (29/10/2026):** bước 1 ✅ · bước 2 ✅ (`findShowtimes`, `suggestSeats`, `previewHold`, `holdSeats(source)`, tìm phim / rạp theo tên) · bước 3 ✅ (`ai/tools.js`, `ai/agent.js`, `ai/prompt.js`, `ai/llm/` kèm mô hình giả, `services/chat.service.js`) · bước 4 ✅ (HTTP `/ai/chat`, `/ai/confirm`, `/ai/sessions/:id`) · bước 5–7 chưa làm (bước 5 cần khóa `ANTHROPIC_API_KEY`).
+**Tiến độ (04/12/2026):** bước 1 – 4 ✅ · bước 5 ✅ (Gemini thật, thử 02 – 03/12; **đã bỏ bộ chuyển Claude**) · bước 6 ✅ (giao diện chat) · bước 7: rà bảo mật ✅ (mục 12); còn thiếu **số liệu nhiều hội thoại** (tỉ lệ thành công) và thử tấn công chèn lệnh với mô hình thật.
 
-**Ghi chú thực hiện bước 5 (bộ chuyển Anthropic, 23/11/2026) — phần code ✅, hội thoại thật ⏳ chờ khóa API:**
-- `ai/llm/anthropic.js` dùng SDK chính thức `@anthropic-ai/sdk`, cài đúng giao diện `complete({ system, messages, tools, maxTokens })`. Mỗi lần gọi là MỘT `messages.create`; vòng lặp công cụ vẫn do `ai/agent.js` điều khiển (tool ghi vẫn chỉ tạo đề xuất chờ xác nhận). Kết quả công cụ của cùng một lượt gọi song song được gộp vào MỘT tin `user`.
-- Mô hình mặc định **`claude-sonnet-5-5`** (đúng quyết định D1; đổi bằng `AI_MODEL`, vd `claude-opus-5-5` mạnh hơn nhưng đắt gấp đôi). `effort` mặc định `low` (`AI_EFFORT`): trò chuyện + gọi công cụ ngắn không cần suy nghĩ sâu, nhanh và rẻ hơn. Không gửi `thinking`, `temperature`, `tool_choice` ép buộc vì Opus 5.5 từ chối các tham số này (có test khóa lại).
-- Bật `fallbacks: "default"` (beta `server-side-fallback-2026-07-01`, `AI_REFUSAL_FALLBACK=true`): bộ lọc an toàn từ chối thì API tự chạy lại trên mô hình dự phòng; nếu cả chuỗi từ chối, khách nhận câu trả lời lịch sự, không có lỗi.
-- Cắt cụt (`max_tokens`) giữa lúc viết lời gọi công cụ thì KHÔNG chạy tham số dở dang (ném lỗi → khách thấy `AI_UNAVAILABLE`).
-- Nối lúc khởi động (`server.js`) chỉ khi có `ANTHROPIC_API_KEY` trong `.env`; không có khóa thì trợ lý tắt và phần còn lại hoạt động bình thường. Khóa chỉ đọc ở `config/env.js` và `server.js`, không bao giờ in ra log (test kiến trúc kiểm); log lỗi LLM chỉ ghi tên / mã / thông điệp.
-- Lịch sử gửi đi **không kèm khối `thinking` của lượt trước** (giao diện LLM chỉ mang chữ và lời gọi công cụ). Với Opus 5.5 điều này chấp nhận được (mô hình tự suy nghĩ lại ở mỗi yêu cầu) nhưng **cần kiểm bằng hội thoại thật** khi có khóa.
-- Test: `tests/ai.anthropic.test.js` (14 ca, dùng client GIẢ — không tốn token): dịch tin nhắn / công cụ, tham số gửi đi, từ chối, cắt cụt, trọn vòng Agent + chat service, cấu hình. Kiểm tra đột biến 12 chỗ, 11 bị bắt, 1 tương đương (khối `thinking` thật không có trường `text`).
-- **Việc còn lại của bước 5 khi có khóa:** đặt `ANTHROPIC_API_KEY` trong `code/server/.env`, chạy `npm run dev` (log in "Trợ lý AI: BẬT"), thử hội thoại đặt vé trọn vẹn qua bong bóng chat, chỉnh `ai/prompt.js`.
+**Ghi chú thực hiện bước 5 (bộ chuyển Gemini, 02 – 04/12/2026) ✅:**
+- `ai/llm/gemini.js` gọi thẳng REST `generateContent` bằng `fetch` (không thêm thư viện), cài đúng giao diện `complete({ system, messages, tools, maxTokens })`. Mỗi lần gọi là MỘT yêu cầu; vòng lặp công cụ vẫn do `ai/agent.js` điều khiển (tool ghi vẫn chỉ tạo đề xuất chờ xác nhận). Kết quả công cụ của cùng một lượt gọi song song được gộp vào MỘT tin `user` (phần `functionResponse`).
+- Lược đồ công cụ được **rút gọn** cho Gemini (kiểu viết HOA; bỏ `additionalProperties`, `$schema`, `format: uuid`…); công cụ không tham số thì không gửi `parameters`. Chữ ký "suy nghĩ" của mô hình (thought signature) được giấu sau dấu `|` trong `id` của lời gọi công cụ để gửi lại nguyên vẹn ở lượt sau mà không đổi giao diện LLM.
+- Khóa đi trong header `x-goog-api-key` (không nằm trong địa chỉ); thử lại **một lần** với 429 / 500 / 503; thông báo lỗi chỉ chứa mã trạng thái. Bộ lọc an toàn chặn → trả lời lịch sự; bị cắt giữa lúc viết lời gọi công cụ thì KHÔNG chạy tham số dở dang (khách thấy `AI_UNAVAILABLE`).
+- Nối lúc khởi động (`server.js` → `ai/llm/factory.js`) chỉ khi có `GEMINI_API_KEY` trong `.env`; không có khóa thì trợ lý tắt và phần còn lại hoạt động bình thường. Khóa chỉ đọc ở `config/env.js`, `server.js` và `factory.js`, không bao giờ in ra log (test kiến trúc kiểm).
+- Test: `tests/ai.gemini.test.js` (15 ca, dùng `fetch` GIẢ — không tốn token): dịch tin nhắn / công cụ (cả 14 công cụ thật), tham số gửi đi, thử lại, chặn an toàn, cắt cụt, trọn vòng Agent + chat service, cấu hình. `npm run ai:check` thử nhanh với khóa thật.
+- Chỉnh prompt sau khi thử thật: thêm quy tắc "KHÔNG dùng markdown" vì mô hình trả lời kèm dấu `**` mà khung chat chỉ hiện chữ thuần.
 
 **Ghi chú thực hiện bước 6 (giao diện chat, 23/11/2026) ✅:**
 - Bong bóng nổi ở góc phải (`components/chat/ChatWidget.jsx`), chỉ hiện khi đã đăng nhập (server yêu cầu đăng nhập cho mọi `/ai/*`); khung chat chỉ dựng khi mở nên **không gọi API nào cho tới khi người dùng bấm**. Gắn vào `MainLayout` (khu khách hàng, không có ở khu quản trị).
@@ -241,7 +240,7 @@ Một số tool trong mục 2 chưa có service tương ứng, hoặc tên khác
 - Thất bại nghiệp vụ lúc xác nhận (ghế vừa bị lấy, mã sai…) trả **200 kèm lời giải thích trong `reply`**, không phải lỗi HTTP, vì khung chat cần hiển thị nó như một tin nhắn bình thường.
 
 **Ghi chú thực hiện bước 3 (khác / chi tiết hơn bản thiết kế):**
-- Giao diện LLM trung lập: `complete({ system, messages, tools, maxTokens }) → { text, toolCalls, usage }` (xem `ai/llm/index.js`). Adapter Anthropic (bước 5) chỉ cần đổi qua lại định dạng tin nhắn.
+- Giao diện LLM trung lập: `complete({ system, messages, tools, maxTokens }) → { text, toolCalls, usage }` (xem `ai/llm/index.js`). Bộ chuyển Gemini (bước 5) chỉ đổi qua lại định dạng tin nhắn; test dùng `llm/fake.js`.
 - Mỗi tool ghi có **`preview`** (đọc DB, dựng tóm tắt bằng dữ liệu thật, báo lỗi sớm: ghế đã bị lấy, ghế đôi lẻ, quá 8 ghế, đơn không còn chờ thanh toán, đơn của người khác) và **`execute`** (chỉ chạy khi khách xác nhận). Nhờ `preview`, khách không bao giờ được mời xác nhận một việc chắc chắn thất bại.
 - "Mỗi việc chạy đúng một lần" được bảo đảm bằng **câu cập nhật có điều kiện** trên `ChatSession.lastActiveAt` (so sánh rồi ghi) trước khi thực thi — 10 request xác nhận song song chỉ một request thắng (có test).
 - Đơn đang giữ của phiên (`state.currentOrderId`) được **hệ thống đọc từ DB** rồi đưa vào system prompt ở lượt sau, để Agent biết `orderId` mà không phải tin vào ký ức của LLM.
@@ -263,20 +262,20 @@ Rà từng mối đe dọa ở mục 5 và 8 với code và test hiện có. C�
 | 7 | Tài khoản bị khóa vẫn chat | Trạng thái đọc lại từ DB mỗi request | `ai.http`: "tài khoản bị khóa không chat được NGAY" |
 | 8 | Đốt chi phí bằng MỘT tài khoản | 20 tin / phút, 200 tin / ngày, 60 yêu cầu / phút / IP, tin ≤ 1000 ký tự, lịch sử gửi ≤ 20 tin, tối đa `MAX_STEPS` vòng công cụ | `ai.agent`: "giới hạn tần suất: 20 tin / phút", "giới hạn 200 tin / ngày", "giới hạn vòng lặp"; `ai.http`: "giới hạn: tin thứ 21" |
 | 9 | Đốt chi phí bằng NHIỀU tài khoản (đăng ký tự do) | **Mới:** trần toàn hệ thống `AI_GLOBAL_DAILY_LIMIT` (mặc định 2000 tin / ngày giờ VN); hết trần thì khách thấy "trợ lý tạm nghỉ", đặt vé vẫn bình thường | `ai.agent`: "trần chi phí TOÀN hệ thống" |
-| 10 | Lộ khóa API | Khóa chỉ nằm trong `.env` (git bỏ qua), chỉ đọc ở `config/env.js` và `server.js`, không bao giờ in ra; lỗi LLM không lộ chi tiết | `architecture`: "SDK Anthropic chỉ được nhập trong ai/llm/anthropic.js"; `ai.http`: "chưa cấu hình LLM / LLM lỗi -> 503" |
+| 10 | Lộ khóa API | Khóa chỉ nằm trong `.env` (git bỏ qua), chỉ đọc ở `config/env.js`, `server.js` và `ai/llm/factory.js`, đi trong header (không nằm trong địa chỉ), không bao giờ in ra; lỗi LLM không lộ chi tiết | `architecture`: "khóa API chỉ đọc ở env.js / server.js / factory.js"; `ai.gemini`: "lỗi HTTP… không lộ thân phản hồi hay khóa"; `ai.http`: "chưa cấu hình LLM / LLM lỗi -> 503" |
 | 11 | Mô hình có thêm quyền ngoài thiết kế | Danh sách công cụ bị khóa: 9 đọc + 5 ghi, không có xác nhận thanh toán, soát vé, quản trị, đổi vai trò | `ai.agent`: "danh sách công cụ của AI bị KHÓA đúng thiết kế" |
 | 12 | Tham số công cụ sai / độc do LLM tạo | zod `.strict()` cho từng công cụ, tool lạ bị từ chối | `ai.agent`: "tham số sai / tool lạ / nhét userId bị từ chối" |
 | 13 | XSS qua nội dung AI hoặc link thanh toán | Giao diện hiển thị dạng chữ thuần; link chỉ nhận http(s) | `chat-widget.test.jsx`: "nội dung có HTML / script chỉ hiện dạng chữ", "link thanh toán có scheme lạ" |
-| 14 | Bộ lọc an toàn từ chối / bị cắt cụt giữa lời gọi công cụ | Trả lời lịch sự; KHÔNG chạy tham số dở dang | `ai.anthropic`: "bộ lọc an toàn từ chối", "bị cắt cụt (max_tokens)" |
+| 14 | Bộ lọc an toàn từ chối / bị cắt cụt giữa lời gọi công cụ | Trả lời lịch sự; KHÔNG chạy tham số dở dang | `ai.gemini`: "chặn an toàn… bị cắt giữa lời gọi công cụ" |
 | 15 | Hội thoại lọt vào nhật ký quản trị | Endpoint `/ai/*` không nằm dưới `/admin`, không ghi nội dung chat vào AuditLog | `ai.http`: "nhật ký thao tác (AuditLog) không ghi hội thoại AI" |
 
 **Rủi ro còn lại (đã biết, chấp nhận ở quy mô đồ án):**
 - Bộ đếm giới hạn nằm trong bộ nhớ của tiến trình (quyết định D4: không Redis): mất khi khởi động lại và không dùng chung khi chạy nhiều tiến trình. Triển khai nhiều bản sao thì phải chuyển sang kho dùng chung.
 - Hội thoại lưu lâu dài trong `ChatMessage` (chứa dữ liệu cá nhân người dùng tự gõ), chưa có tác vụ xóa tin cũ. Nếu cần tuân thủ lưu trữ, thêm tác vụ xóa phiên quá hạn (vd sau 90 ngày).
 - Hai yêu cầu `/ai/chat` song song trong cùng một phiên có thể xen kẽ; thứ tự tin vẫn đúng và việc xác nhận vẫn an toàn (cập nhật có điều kiện), chỉ có thể làm mất một đề xuất chờ.
-- **Chưa kiểm bằng mô hình thật** (chưa có khóa): thử tiêm lệnh thật, kiểm lịch sử không kèm khối `thinking` của lượt trước, chỉnh prompt.
+- **Chưa kiểm với mô hình thật:** thử tiêm lệnh thật (đã kiểm bằng mô hình giả), xác nhận và thanh toán qua chat. Đã thử thật: hỏi phim, xin ghế, ra hộp xác nhận.
 
 **Việc vận hành khi bật AI thật (không nằm trong code):**
-1. Đặt **hạn mức chi tiêu** (spend limit) trong trang quản lý tài khoản Anthropic; đây là lớp bảo vệ chi phí cuối cùng, nằm ngoài ứng dụng.
-2. Dùng **khóa riêng** cho phát triển và cho triển khai; lộ khóa thì thu hồi ngay trên trang Anthropic rồi tạo khóa mới.
-3. Giữ `AI_GLOBAL_DAILY_LIMIT` ở mức phù hợp ngân sách (mỗi tin ước tính vài trăm đến vài nghìn token; đo thực tế khi có khóa rồi chỉnh).
+1. Gói miễn phí của Gemini có **hạn mức gọi thấp** và có thể dùng dữ liệu để cải thiện sản phẩm: chỉ thử bằng dữ liệu minh họa; khi demo dùng một hội thoại ngắn và quay video dự phòng.
+2. Dùng **khóa riêng** cho phát triển và cho triển khai; lộ khóa thì xóa ngay tại aistudio.google.com/apikey rồi tạo khóa mới.
+3. Giữ `AI_GLOBAL_DAILY_LIMIT` ở mức phù hợp hạn mức của khóa (mỗi tin ước tính vài trăm đến vài nghìn token).

@@ -12,7 +12,7 @@ import { AppError } from '../../utils/AppError.js';
  * - `tools`: [{ name, description, inputSchema }] (JSON Schema)
  * - trả về `text` (có thể rỗng) và `toolCalls` ([] nếu LLM đã trả lời xong).
  *
- * Nhờ vậy vòng lặp Agent không biết gì về nhà cung cấp: test dùng `llm/fake.js`, chạy thật dùng adapter Anthropic.
+ * Nhờ vậy vòng lặp Agent không biết gì về nhà cung cấp: test dùng `llm/fake.js`, chạy thật dùng adapter Gemini (`llm/gemini.js`).
  */
 let current = null;
 

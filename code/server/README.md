@@ -44,9 +44,9 @@ Mật khẩu chung của ba tài khoản: xem hằng `DEMO_PASSWORD` ở đầu 
 
 Mã khuyến mãi mẫu: `CINE10` (giảm 10%, tối đa 30.000đ, đơn từ 100.000đ), `GIAM30K` (giảm 30.000đ, đơn từ 200.000đ), `FIRST50` (giảm 50.000đ, đơn từ 150.000đ, 100 lượt).
 
-### Trợ lý AI: chọn Claude hoặc Gemini
+### Trợ lý AI (Gemini)
 
-Đặt **một** trong hai khóa vào `.env` (xem `.env.example`): `ANTHROPIC_API_KEY` (trả phí) hoặc `GEMINI_API_KEY` (gói miễn phí tại aistudio.google.com). Có cả hai thì đặt `AI_PROVIDER=anthropic` hoặc `gemini`. Chạy `npm run ai:check` để xác nhận trước khi bật demo. Log khởi động ghi "Trợ lý AI: BẬT (…)" kèm nhà cung cấp và mô hình, không in khóa.
+Thêm `GEMINI_API_KEY` vào `.env` (lấy miễn phí tại https://aistudio.google.com/apikey, không cần thẻ). Mô hình đổi bằng `GEMINI_MODEL` (mặc định `gemini-flash-lite-latest`). Chạy `npm run ai:check` để thử trước khi bật demo. Log khởi động ghi "Trợ lý AI: BẬT (…)", không in khóa. Không có khóa thì trợ lý tắt, phần còn lại vẫn chạy.
 
 ### Gửi email (xác minh tài khoản, quên mật khẩu)
 

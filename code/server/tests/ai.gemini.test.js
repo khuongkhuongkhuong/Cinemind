@@ -1,5 +1,5 @@
 // Bộ chuyển Gemini (ai/llm/gemini.js) và chọn nhà cung cấp (ai/llm/factory.js): dùng fetch GIẢ, không tốn token, không cần khóa.
-import { test } from 'node:test';
+import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 
 process.env.NODE_ENV = 'test';
@@ -7,6 +7,9 @@ const { createGeminiLlm, toGeminiContents, toGeminiSchema, toGeminiTools, REFUSA
 const { createConfiguredLlm } = await import('../src/ai/llm/factory.js');
 const { toolSpecs } = await import('../src/ai/tools.js');
 const { parseEnv } = await import('../src/config/env.js');
+const { prisma } = await import('../src/config/prisma.js');
+const { setLlm } = await import('../src/ai/llm/index.js');
+const chatSvc = await import('../src/services/chat.service.js');
 
 /** fetch giả: ghi lại yêu cầu, trả lần lượt các phản hồi (số = mã lỗi HTTP, object = nội dung 200). */
 function fakeFetch(replies) {
@@ -126,20 +129,68 @@ test('⭐ lỗi HTTP: thử lại MỘT lần với 429 / 503; lỗi khác khôn
   assert.equal(bad.f.calls.length, 1);
 });
 
-test('chọn nhà cung cấp: AI_PROVIDER nếu có; không thì theo khóa (ưu tiên Anthropic); thiếu khóa của bên được chọn = tắt; nhãn không chứa khóa', () => {
-  const base = { AI_MODEL: 'claude-sonnet-5-5', AI_EFFORT: 'low', AI_REFUSAL_FALLBACK: true, GEMINI_MODEL: 'gemini-flash-lite-latest' };
+test('factory: có GEMINI_API_KEY thì bật Gemini; không có thì tắt; nhãn không chứa khóa', () => {
+  const base = { GEMINI_MODEL: 'gemini-flash-lite-latest' };
   assert.equal(createConfiguredLlm(base), null);
-  assert.match(createConfiguredLlm({ ...base, GEMINI_API_KEY: 'g-secret' }).label, /^Gemini, mô hình gemini-flash-lite-latest$/);
-  assert.match(createConfiguredLlm({ ...base, ANTHROPIC_API_KEY: 'a-secret' }).label, /^Anthropic/);
-  assert.match(createConfiguredLlm({ ...base, ANTHROPIC_API_KEY: 'a-secret', GEMINI_API_KEY: 'g-secret' }).label, /^Anthropic/);
-  assert.match(createConfiguredLlm({ ...base, ANTHROPIC_API_KEY: 'a-secret', GEMINI_API_KEY: 'g-secret', AI_PROVIDER: 'gemini' }).label, /^Gemini/);
-  assert.equal(createConfiguredLlm({ ...base, GEMINI_API_KEY: 'g-secret', AI_PROVIDER: 'anthropic' }), null);
-  for (const env of [{ ANTHROPIC_API_KEY: 'a-secret' }, { GEMINI_API_KEY: 'g-secret' }]) assert.doesNotMatch(createConfiguredLlm({ ...base, ...env }).label, /secret/);
+  const on = createConfiguredLlm({ ...base, GEMINI_API_KEY: 'g-secret' });
+  assert.equal(on.label, 'Gemini, mô hình gemini-flash-lite-latest');
+  assert.doesNotMatch(on.label, /secret/);
+  assert.equal(typeof on.llm.complete, 'function');
 });
 
-test('cấu hình: AI_PROVIDER chỉ nhận anthropic / gemini; GEMINI_MODEL có mặc định', () => {
-  const BASE = { DATABASE_URL: 'x', JWT_ACCESS_SECRET: 'x'.repeat(16), JWT_REFRESH_SECRET: 'y'.repeat(16) };
-  const ok = parseEnv({ ...BASE, GEMINI_API_KEY: 'k', AI_PROVIDER: 'gemini' });
-  assert.deepEqual([ok.success, ok.data.GEMINI_MODEL, ok.data.AI_PROVIDER], [true, 'gemini-flash-lite-latest', 'gemini']);
-  assert.equal(parseEnv({ ...BASE, AI_PROVIDER: 'openai' }).success, false);
+// ------------------------------------------------------------------ trọn vòng: bộ chuyển + Agent + chat service thật ------------------------------------------------------------------
+const RUN = Date.now();
+let user;
+before(async () => { user = await prisma.user.create({ data: { email: `test-aigem-${RUN}@example.com`, passwordHash: 'x', fullName: 'Test' } }); });
+after(async () => {
+  setLlm(null);
+  await prisma.chatSession.deleteMany({ where: { userId: user.id } });
+  await prisma.user.delete({ where: { id: user.id } });
+  await prisma.$disconnect();
+});
+
+test('⭐ trọn vòng: khách hỏi -> mô hình gọi list_combos -> Agent chạy công cụ thật -> kết quả quay lại đúng tên -> câu trả lời cuối lưu vào phiên', async () => {
+  const f = fakeFetch([
+    answer([{ text: 'Để mình xem.' }, { functionCall: { name: 'list_combos', args: {} }, thoughtSignature: 'SIG9' }]),
+    answer([{ text: 'Có các combo bắp nước nhé.' }]),
+  ]);
+  setLlm(createGeminiLlm({ apiKey: 'khoa-gia', fetchImpl: f.impl, sleep: async () => {} }));
+  const { sessionId, reply } = await chatSvc.chat({ userId: user.id, text: 'Có combo gì không?' });
+  assert.equal(reply.text, 'Có các combo bắp nước nhé.');
+  assert.equal(reply.pendingAction, null);
+
+  assert.equal(f.calls.length, 2);
+  const second = f.calls[1].body.contents;
+  const toolTurn = second.at(-1);
+  assert.equal(toolTurn.role, 'user');
+  assert.equal(toolTurn.parts[0].functionResponse.name, 'list_combos');
+  assert.ok(Array.isArray(toolTurn.parts[0].functionResponse.response.result)); // kết quả công cụ thật do server tạo
+  const modelTurn = second.at(-2);
+  assert.equal(modelTurn.role, 'model');
+  assert.equal(modelTurn.parts.find((p) => p.functionCall).thoughtSignature, 'SIG9'); // chữ ký suy nghĩ được gửi lại nguyên vẹn
+  assert.ok((await chatSvc.getSession({ userId: user.id, sessionId })).messages.some((m) => m.text === 'Có các combo bắp nước nhé.'));
+});
+
+test('lỗi HTTP giữa chừng: khách nhận AI_UNAVAILABLE, không lộ chi tiết (khóa, thân phản hồi)', async () => {
+  setLlm(createGeminiLlm({ apiKey: 'khoa-gia', fetchImpl: fakeFetch([400]).impl, sleep: async () => {} }));
+  const err = await chatSvc.chat({ userId: user.id, text: 'chào' }).then(() => null, (e) => e);
+  assert.equal(err.code, 'AI_UNAVAILABLE');
+  assert.ok(!/khoa-gia|nội bộ|GEMINI/.test(JSON.stringify(err.message)));
+});
+
+// ------------------------------------------------------------------ cấu hình ------------------------------------------------------------------
+const BASE_ENV = { DATABASE_URL: 'postgresql://x', JWT_ACCESS_SECRET: 'a'.repeat(32), JWT_REFRESH_SECRET: 'b'.repeat(32) };
+
+test('cấu hình: không có GEMINI_API_KEY vẫn hợp lệ (trợ lý tắt); mặc định gemini-flash-lite-latest, trần toàn hệ thống 2000 tin / ngày', () => {
+  const r = parseEnv(BASE_ENV);
+  assert.equal(r.success, true);
+  assert.deepEqual([r.data.GEMINI_API_KEY, r.data.GEMINI_MODEL, r.data.AI_GLOBAL_DAILY_LIMIT], [undefined, 'gemini-flash-lite-latest', 2000]);
+});
+
+test('cấu hình: đổi được mô hình và trần; khóa rỗng hoặc trần âm bị từ chối; biến của nhà cung cấp cũ không còn được nhận', () => {
+  const ok = parseEnv({ ...BASE_ENV, GEMINI_API_KEY: 'k', GEMINI_MODEL: 'gemini-3.5-flash', AI_GLOBAL_DAILY_LIMIT: '0' });
+  assert.deepEqual([ok.data.GEMINI_MODEL, ok.data.AI_GLOBAL_DAILY_LIMIT], ['gemini-3.5-flash', 0]);
+  assert.equal(parseEnv({ ...BASE_ENV, GEMINI_API_KEY: '' }).success, false);
+  assert.equal(parseEnv({ ...BASE_ENV, AI_GLOBAL_DAILY_LIMIT: '-1' }).success, false);
+  assert.equal('ANTHROPIC_API_KEY' in parseEnv({ ...BASE_ENV, ANTHROPIC_API_KEY: 'k' }).data, false);
 });

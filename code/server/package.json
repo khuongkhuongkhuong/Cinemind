@@ -18,7 +18,6 @@
     "ai:check": "node --env-file=.env scripts/check-llm.js"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.12.0",
     "@prisma/client": "^6.19.3",
     "bcrypt": "^6.0.0",
     "cookie-parser": "^1.4.7",

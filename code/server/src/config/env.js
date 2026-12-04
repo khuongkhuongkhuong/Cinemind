@@ -23,18 +23,12 @@ const schema = z.object({
   MAIL_APP_PASSWORD: z.string().optional(),
   // Số "bước nhảy" proxy tin cậy (vd 1 khi chạy sau Nginx) để req.ip là IP khách thật, không phải IP của proxy.
   TRUST_PROXY: z.coerce.number().int().min(0).max(10).optional(),
-  // Trợ lý AI (docs/07): không có ANTHROPIC_API_KEY thì trợ lý TẮT (AI_UNAVAILABLE), phần còn lại của hệ thống vẫn chạy bình thường.
+  // Trợ lý AI (docs/07, quyết định D1): không có GEMINI_API_KEY thì trợ lý TẮT (AI_UNAVAILABLE), phần còn lại của hệ thống vẫn chạy bình thường.
   // Khóa chỉ nằm trong .env (không bao giờ commit / in ra log).
-  ANTHROPIC_API_KEY: z.string().min(1).optional(),
-  AI_MODEL: z.string().min(1).default('claude-sonnet-5-5'),
-  // Nhà cung cấp LLM: anthropic (trả phí) hoặc gemini (có gói miễn phí). Không đặt thì tự chọn theo khóa nào có trong .env.
-  AI_PROVIDER: z.enum(['anthropic', 'gemini']).optional(),
   GEMINI_API_KEY: z.string().min(1).optional(),
   GEMINI_MODEL: z.string().min(1).default('gemini-flash-lite-latest'),
   // Trần số tin nhắn / ngày của TOÀN hệ thống (mọi tài khoản cộng lại), chặn chi phí LLM vượt kiểm soát khi bị lạm dụng bằng nhiều tài khoản. 0 = không giới hạn.
   AI_GLOBAL_DAILY_LIMIT: z.coerce.number().int().min(0).default(2000),
-  AI_EFFORT: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).default('low'),
-  AI_REFUSAL_FALLBACK: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
 }).superRefine((env, ctx) => {
   if (env.NODE_ENV !== 'production') return;
   const bad = (path, message) => ctx.addIssue({ code: 'custom', path: [path], message });

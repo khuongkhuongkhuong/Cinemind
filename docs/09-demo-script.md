@@ -55,7 +55,7 @@
 | Hạn chế còn lại? | Nêu thẳng (docs/08 mục "Hạn chế đã biết"): access token 15 phút trên route khách; rate limit trong bộ nhớ; chưa phát hiện tái sử dụng refresh token; nhật ký ghi sau phản hồi (best-effort, không atomic). | docs/08 |
 | Hai admin cùng tạo suất trùng giờ? | Tạo suất chạy trong transaction có **khóa tư vấn (advisory lock) theo phòng**: người sau chờ người trước rồi mới kiểm tra trùng. Tạo hàng loạt cũng xét lại sau khi khóa, nên kết quả có thể khác bản xem trước. | `showtime.service.js`; `tests/admin.showtime.bulk.test.js` |
 | Sao không xóa được phòng? Ngưng phòng thì sao? | Phòng đã từng có suất thì giữ để không mất lịch sử vé, doanh thu. Phòng ngưng: suất còn trong DB nhưng ẩn khỏi khách và đóng bán; còn vé đã bán thì không cho ngưng. Hạn chế: giữ ghế đúng khoảnh khắc admin ngưng vẫn có thể lọt. | `room.service.js`; `tests/admin.room.test.js` |
-| Phần AI Agent? | Mọi nghiệp vụ nằm trong `services/` nhận object, trả object, ném `AppError` — Agent gọi service như tool; `userId` luôn từ phiên đăng nhập. 14 tool (9 đọc, 5 ghi); tool ghi chỉ chạy sau khi khách bấm **Xác nhận**. Đã kiểm bằng mô hình giả; hội thoại với mô hình thật cần `ANTHROPIC_API_KEY`. | docs/07; `src/ai/tools.js` |
+| Phần AI Agent? | Mọi nghiệp vụ nằm trong `services/` nhận object, trả object, ném `AppError` — Agent gọi service như tool; `userId` luôn từ phiên đăng nhập. 14 tool (9 đọc, 5 ghi); tool ghi chỉ chạy sau khi khách bấm **Xác nhận**. Mô hình ngôn ngữ là **Gemini** (gói miễn phí). Đã kiểm bằng mô hình giả và thử hội thoại thật (hỏi phim, xin ghế, ra hộp xác nhận); cần `GEMINI_API_KEY` và nên chạy `npm run ai:check` trước khi demo. | docs/07; `src/ai/tools.js` |
 
 ## 4. Kế hoạch dự phòng khi sự cố
 
