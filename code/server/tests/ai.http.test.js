@@ -205,12 +205,12 @@ test('⭐ chưa cấu hình LLM / LLM lỗi -> 503 AI_UNAVAILABLE, không lộ c
   assert.equal(none.status, 503);
   assert.equal(none.error.code, 'AI_UNAVAILABLE');
 
-  useLlm([new Error('401 invalid x-api-key sk-ant-api03-SECRET at https://api.anthropic.com')]);
+  useLlm([new Error('400 API key not valid AIzaSyDSECRET at https://generativelanguage.googleapis.com')]);
   const broken = await api('POST', '/ai/chat', { user: alice, body: { text: 'hi' } });
   assert.equal(broken.status, 503);
   assert.equal(broken.error.code, 'AI_UNAVAILABLE');
   assert.ok(!JSON.stringify(broken.json).includes('SECRET'));
-  assert.ok(!JSON.stringify(broken.json).includes('anthropic'));
+  assert.ok(!JSON.stringify(broken.json).includes('googleapis'));
 });
 
 test('xác nhận qua HTTP: bấm lần hai cùng actionId -> 404; từ chối (approve=false) không tạo đơn; actionId lạ -> 404', async () => {

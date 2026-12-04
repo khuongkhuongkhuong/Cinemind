@@ -261,11 +261,12 @@ test('vòng import showtime.service <-> seat.service (docs/04 v1.25) an toàn: k
   }
 });
 
-test('⭐ SDK Anthropic chỉ được nhập trong ai/llm/anthropic.js (còn lại chỉ biết giao diện `complete`); khóa API chỉ đọc ở env.js / server.js và không bao giờ bị in ra', () => {
-  const importers = files(SRC).filter((f) => /@anthropic-ai\/sdk/.test(code(f))).map(rel);
-  assert.deepEqual(importers, ['ai/llm/anthropic.js']);
-  const readers = files(SRC).filter((f) => /ANTHROPIC_API_KEY|GEMINI_API_KEY/.test(code(f))).map(rel).sort(); // khóa của mọi nhà cung cấp LLM
+test('⭐ mô hình ngôn ngữ chỉ được gọi trong ai/llm/gemini.js (còn lại chỉ biết giao diện `complete`); khóa API chỉ đọc ở env.js / server.js / factory.js và không bao giờ bị in ra', () => {
+  const callers = files(SRC).filter((f) => /generativelanguage\.googleapis\.com/.test(code(f))).map(rel);
+  assert.deepEqual(callers, ['ai/llm/gemini.js']);
+  assert.deepEqual(files(SRC).filter((f) => /@anthropic-ai\/sdk|anthropic/i.test(code(f))).map(rel), [], 'đã bỏ nhà cung cấp Claude'); // quyết định D1 (04/12/2026)
+  const readers = files(SRC).filter((f) => /GEMINI_API_KEY/.test(code(f))).map(rel).sort();
   assert.deepEqual(readers, ['ai/llm/factory.js', 'config/env.js', 'server.js']); // factory.js: nơi duy nhất chọn nhà cung cấp theo khóa
-  const leaks = files(SRC).filter((f) => /console\.\w+\(\s*(env\.)?(ANTHROPIC_API_KEY|GEMINI_API_KEY|apiKey)\s*[,)]|\$\{[^}]*(ANTHROPIC_API_KEY|GEMINI_API_KEY|apiKey)[^}]*\}/.test(code(f))).map(rel);
+  const leaks = files(SRC).filter((f) => /console\.\w+\(\s*(env\.)?(GEMINI_API_KEY|apiKey)\s*[,)]|\$\{[^}]*(GEMINI_API_KEY|apiKey)[^}]*\}/.test(code(f))).map(rel);
   assert.deepEqual(leaks, []);
 });
