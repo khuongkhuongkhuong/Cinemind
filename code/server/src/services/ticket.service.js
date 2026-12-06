@@ -6,7 +6,7 @@ import { prisma } from '../config/prisma.js';
 /**
  * Trạng thái các ghế đang bị chiếm của một suất. Vé HELD của đơn đã quá hạn coi như ghế trống ("dọn lười").
  * @param {{ showtimeId: string, now?: Date }} params
- * @returns {Promise<Map<string, 'HELD'|'SOLD'>>} seatId -> trạng thái (ghế không có trong Map là trống)
+ * @returns {Promise<SeatStatusMap>} seatId -> trạng thái (ghế không có trong Map là trống)
  */
 export async function getSeatStatuses({ showtimeId, now = new Date() }) {
   const rows = await listOccupiedTicketsOfShowtime(showtimeId);
@@ -46,7 +46,7 @@ export async function holdTickets({ orderId, showtimeId, seats, now }, db) {
 /**
  * Ghế (trong danh sách) đang bị người khác chiếm — để báo ghế nào vừa bị lấy.
  * @param {{ showtimeId: string, seatIds: string[], now?: Date }} params
- * @returns {Promise<Array<{ seatId: string, label: string }>>}
+ * @returns {Promise<TakenSeat[]>}
  */
 export async function findTakenSeats({ showtimeId, seatIds, now = new Date() }) {
   return (await findTakenTickets({ showtimeId, seatIds, now })).map((t) => ({ seatId: t.seatId, label: t.seatLabel }));

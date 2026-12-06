@@ -13,7 +13,7 @@ const requireVnpConfig = () => {
 /**
  * Tạo giao dịch thanh toán cho đơn và trả link VNPay. Hạn thanh toán = hạn giữ ghế (BR-30).
  * @param {{ userId: string, orderId: string, bankCode?: string, ipAddr?: string }} params
- * @returns {Promise<{ paymentId: string, txnRef: string, paymentUrl: string, expiresAt: Date }>}
+ * @returns {Promise<PaymentLink>}
  * @throws {AppError} NOT_FOUND | FORBIDDEN | ORDER_EXPIRED | ORDER_NOT_PENDING
  */
 export async function createPayment({ userId, orderId, bankCode, ipAddr = '127.0.0.1' }) {
@@ -66,7 +66,7 @@ const RSP = {
  * Idempotent (gọi lặp không gây hại) và dùng chung một thuật toán cho IPN đúng hạn lẫn đến muộn
  * (03-database mục 5.7). Không ném lỗi nghiệp vụ: luôn trả object `{ RspCode, Message }` cho VNPay.
  * @param {{ query: Record<string, string> }} params toàn bộ query `vnp_*` VNPay gửi tới
- * @returns {Promise<{ RspCode: string, Message: string }>}
+ * @returns {Promise<IpnResponse>}
  */
 export async function confirmPayment({ query }) {
   requireVnpConfig();
@@ -131,7 +131,7 @@ async function confirmInTransaction(tx, payment, query) {
 /**
  * Trạng thái giao dịch cho trang kết quả (P07) hỏi định kỳ. CHỈ ĐỌC — không bao giờ đổi trạng thái đơn.
  * @param {{ userId: string, txnRef: string }} params
- * @returns {Promise<{ orderId: string, orderStatus: string, paymentStatus: string }>}
+ * @returns {Promise<PaymentStatusDto>}
  * @throws {AppError} NOT_FOUND (cả khi không phải chủ giao dịch, để không lộ sự tồn tại của mã)
  */
 export async function getPaymentStatus({ userId, txnRef }) {
@@ -145,6 +145,7 @@ export async function getPaymentStatus({ userId, txnRef }) {
  * CHỈ DÙNG KHI PHÁT TRIỂN/DEMO: giả lập VNPay gọi IPN. Tự dựng một IPN có chữ ký hợp lệ rồi đi qua
  * ĐÚNG hàm confirmPayment như IPN thật, nên kiểm thử luồng này cũng kiểm thử cả phần kiểm chữ ký.
  * @param {{ txnRef: string, result: 'SUCCESS' | 'FAILED' }} params
+ * @returns {Promise<IpnResponse>}
  */
 export async function simulateIpn({ txnRef, result }) {
   requireVnpConfig();
@@ -184,7 +185,7 @@ export const countPaymentsOfOrder = (orderId, db = prisma) => db.payment.count({
 export const insertPayment = ({ orderId, txnRef, amount, bankCode }, db = prisma) => db.payment.create({ data: { orderId, txnRef, amount, bankCode } });
 
 /**
- * @returns {Promise<object|null>} Payment theo mã giao dịch của VNPay (`vnp_TxnRef`)
+ * @returns {Promise<Payment|null>} Payment theo mã giao dịch của VNPay (`vnp_TxnRef`)
  * @internal
  */
 export const findPaymentByTxnRef = (txnRef, db = prisma) => db.payment.findUnique({ where: { txnRef } });

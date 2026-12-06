@@ -16,7 +16,7 @@ async function loadActiveUser(userId) {
  * Sửa hồ sơ cá nhân (FR-16). CHỈ họ tên và số điện thoại: email, vai trò, điểm... không đổi được qua đây
  * (validator từ chối mọi trường lạ để không ai tự nâng quyền bằng cách nhét `role` vào body).
  * @param {{ userId: string, fullName?: string, phone?: string | null }} params phone = null để xóa số
- * @returns {Promise<object>} user công khai
+ * @returns {Promise<PublicUser>}
  * @throws {AppError} UNAUTHORIZED | ACCOUNT_DISABLED
  */
 export async function updateProfile({ userId, fullName, phone }) {
@@ -32,7 +32,7 @@ export async function updateProfile({ userId, fullName, phone }) {
  * Người dùng theo email (đăng nhập).
  * @param {string} email
  * @param {object} [db]
- * @returns {Promise<object|null>} dòng User (có passwordHash — chỉ dùng nội bộ để kiểm mật khẩu, không trả ra ngoài), hoặc null
+ * @returns {Promise<User|null>} dòng User (có passwordHash — chỉ dùng nội bộ để kiểm mật khẩu, không trả ra ngoài), hoặc null
  */
 export const findUserByEmail = (email, db = prisma) => db.user.findUnique({ where: { email } });
 
@@ -40,7 +40,7 @@ export const findUserByEmail = (email, db = prisma) => db.user.findUnique({ wher
  * Người dùng theo id.
  * @param {string} userId
  * @param {object} [db]
- * @returns {Promise<object|null>} dòng User hoặc null
+ * @returns {Promise<User|null>} dòng User hoặc null
  */
 export const getUserById = (userId, db = prisma) => db.user.findUnique({ where: { id: userId } });
 
@@ -50,7 +50,7 @@ export const getUserById = (userId, db = prisma) => db.user.findUnique({ where: 
  * @param {{ email: string, passwordHash: string, fullName: string, phone: string|null, emailVerifiedAt?: Date|null }} data
  *   Không gửi `emailVerifiedAt` = coi như đã xác minh (mặc định của cột); đăng ký công khai PHẢI gửi `null`.
  * @param {object} [db]
- * @returns {Promise<object>} User vừa tạo
+ * @returns {Promise<User>} User vừa tạo
  */
 export const createUser = (data, db = prisma) => db.user.create({ data });
 

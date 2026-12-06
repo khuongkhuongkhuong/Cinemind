@@ -23,7 +23,7 @@ export function setLlm(llm) {
 
 /**
  * Lấy LLM hiện tại.
- * @returns {{ complete: Function }}
+ * @returns {{ complete: (args: { system: string, messages: LlmMessage[], tools: object[], maxTokens: number }) => Promise<LlmOutput> }}
  * @throws {AppError} AI_UNAVAILABLE khi chưa cấu hình (không có khóa API) — không lộ chi tiết kỹ thuật ra ngoài
  */
 export function getLlm() {

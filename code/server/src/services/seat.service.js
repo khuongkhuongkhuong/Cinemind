@@ -10,7 +10,7 @@ const fieldError = (field, message) => new AppError('VALIDATION_ERROR', { detail
 /**
  * Nạp suất + dựng sơ đồ ghế (dùng chung cho getSeatMap / suggestSeats / previewHold để chỉ đọc suất MỘT lần).
  * Trạng thái suy ra từ vé: SOLD -> SOLD; HELD còn hạn -> HELD; HELD đã quá hạn -> AVAILABLE ("dọn lười"); ghế hỏng -> UNAVAILABLE.
- * @returns {Promise<{ map: object, basePrice: number }>}
+ * @returns {Promise<LoadedSeatMap>}
  * @throws {AppError} NOT_FOUND
  */
 async function loadSeatMap({ showtimeId }) {
@@ -48,7 +48,7 @@ async function loadSeatMap({ showtimeId }) {
 /**
  * Sơ đồ ghế của một suất, kèm trạng thái và giá từng ghế. ⭐
  * @param {{ showtimeId: string }} params
- * @returns {Promise<{ showtime: object, rows: string[], seats: Array<{ id: string, row: string, number: number, label: string, type: string, pairCode: string|null, status: 'AVAILABLE'|'HELD'|'SOLD'|'UNAVAILABLE', price: number }> }>}
+ * @returns {Promise<SeatMap>}
  * @throws {AppError} NOT_FOUND
  */
 export async function getSeatMap({ showtimeId }) {
@@ -116,7 +116,7 @@ export async function countActiveSeatsByRoom(roomIds, db = prisma) {
 /**
  * Ghế khách chọn, đã kiểm tra hợp lệ để GIỮ GHẾ: thuộc phòng, không hỏng, ghế đôi đủ cặp (BR-05).
  * @param {{ roomId: string, seatIds: string[] }} params
- * @returns {Promise<object[]>} các dòng Seat
+ * @returns {Promise<Seat[]>} các dòng Seat
  * @throws {AppError} NOT_FOUND | SEAT_UNAVAILABLE | COUPLE_SEAT_INCOMPLETE
  */
 export async function getSeatsForBooking({ roomId, seatIds }) {
@@ -144,7 +144,7 @@ export async function getSeatsForBooking({ roomId, seatIds }) {
  * - `totalPrice` do server tính bằng ĐÚNG hàm tính giá của đặt vé (BR-11, BR-13) nên khớp tổng tiền đơn sau khi giữ ghế.
  * Chỉ là GỢI Ý: ghế vẫn có thể bị người khác lấy trước khi giữ; `holdSeats` mới là trọng tài.
  * @param {{ showtimeId: string, quantity: number, preference?: 'CENTER'|'BACK'|'AISLE', seatType?: 'STANDARD'|'VIP'|'COUPLE', limit?: number }} params
- * @returns {Promise<Array<{ seatIds: string[], labels: string[], row: string, seatType: string, totalPrice: number }>>} [] nếu không có phương án nào
+ * @returns {Promise<SeatSuggestion[]>} [] nếu không có phương án nào
  * @throws {AppError} NOT_FOUND | SHOWTIME_CLOSED | SEAT_LIMIT_EXCEEDED | VALIDATION_ERROR
  */
 export async function suggestSeats({ showtimeId, quantity, preference = 'CENTER', seatType, limit = 3 }) {
@@ -225,9 +225,7 @@ export async function suggestSeats({ showtimeId, quantity, preference = 'CENTER'
  * (ghế đã bị lấy, quá 8 ghế, ghế đôi lẻ, suất đóng bán) thay vì mời khách xác nhận một việc chắc chắn thất bại.
  * Chỉ là xem trước: `holdSeats` vẫn kiểm tra lại và là trọng tài khi giữ thật.
  * @param {{ showtimeId: string, seatIds: string[] }} params
- * @returns {Promise<{ showtime: { id: string, movieTitle: string, cinemaName: string, roomName: string, startTime: Date,
- *   startTimeLocal: string, dateLocal: string, format: string, audio: string }, seats: Array<{ id: string, label: string, type: string }>,
- *   totalPrice: number }>}
+ * @returns {Promise<HoldPreview>}
  * @throws {AppError} NOT_FOUND | SHOWTIME_CLOSED | SEAT_LIMIT_EXCEEDED | SEAT_UNAVAILABLE | COUPLE_SEAT_INCOMPLETE | VALIDATION_ERROR
  */
 export async function previewHold({ showtimeId, seatIds }) {
@@ -272,12 +270,14 @@ export async function previewHold({ showtimeId, seatIds }) {
 /**
  * Toàn bộ ghế của một phòng, theo hàng rồi số.
  * @internal
+ * @returns {Promise<Seat[]>}
  */
 export const getSeatsOfRoom = (roomId, db = prisma) => db.seat.findMany({ where: { roomId }, orderBy: [{ row: 'asc' }, { number: 'asc' }] });
 
 /**
  * Các ghế (trong danh sách id) THUỘC phòng đã cho; ghế không thuộc phòng thì không có trong kết quả.
  * @internal
+ * @returns {Promise<Seat[]>}
  */
 export const findSeatsInRoom = ({ roomId, seatIds }, db = prisma) => db.seat.findMany({ where: { id: { in: seatIds }, roomId } });
 

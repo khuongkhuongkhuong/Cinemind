@@ -92,8 +92,7 @@ export function toGeminiContents(messages) {
  * Tạo LLM chạy bằng Gemini.
  * @param {{ apiKey?: string, model?: string, fetchImpl?: typeof fetch, timeoutMs?: number, sleep?: (ms: number) => Promise<void> }} [options]
  *   `fetchImpl` / `sleep`: tiêm khi kiểm thử (không gọi mạng, không chờ thật).
- * @returns {{ complete: (args: { system: string, messages: object[], tools: object[], maxTokens: number }) =>
- *   Promise<{ text: string, toolCalls: Array<{ id: string, name: string, input: object }>, usage: { inputTokens: number, outputTokens: number } }> }}
+ * @returns {{ complete: (args: { system: string, messages: LlmMessage[], tools: object[], maxTokens: number }) => Promise<LlmOutput> }} (kiểu LlmOutput, LlmMessage: src/types.js)
  */
 export function createGeminiLlm({
   apiKey, model = DEFAULT_GEMINI_MODEL, fetchImpl = fetch, timeoutMs = 30_000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)),

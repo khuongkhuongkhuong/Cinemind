@@ -11,7 +11,11 @@ import { sendMail } from '../lib/mailer.js';
 // Hash giả để so sánh khi email không tồn tại -> thời gian phản hồi giống nhau, không lộ email nào đã đăng ký.
 const DUMMY_HASH = await hashPassword('mat-khau-gia-khong-ai-dung');
 
-/** Chỉ trả các trường an toàn — tuyệt đối không có passwordHash. */
+/**
+ * Chỉ trả các trường an toàn — tuyệt đối không có passwordHash.
+ * @param {User} u
+ * @returns {PublicUser}
+ */
 const toPublicUser = (u) => ({
   id: u.id, email: u.email, fullName: u.fullName, phone: u.phone, role: u.role, points: u.points,
   emailVerified: Boolean(u.emailVerifiedAt),
@@ -29,6 +33,11 @@ function deliverCode({ email, purpose, code }) {
   return sendMail({ to: email, subject, text }).catch((err) => console.error('[mail] không gửi được:', err.message));
 }
 
+/**
+ * Cấp cặp token mới và lưu BẢN BĂM của refresh token.
+ * @param {{ id: string, role: string }} user
+ * @returns {Promise<TokenPair>}
+ */
 export async function issueTokens(user) {
   const refreshToken = generateRefreshToken();
   await insertRefreshToken({
@@ -42,7 +51,7 @@ export async function issueTokens(user) {
 /**
  * Đăng ký tài khoản USER mới.
  * @param {{ email: string, password: string, fullName: string, phone?: string }} params
- * @returns {Promise<{ user: object, accessToken: string, refreshToken: string }>}
+ * @returns {Promise<AuthResult>}
  * @throws {AppError} EMAIL_EXISTS
  */
 export async function register({ email, password, fullName, phone }) {
@@ -62,7 +71,7 @@ export async function register({ email, password, fullName, phone }) {
 /**
  * Đăng nhập.
  * @param {{ email: string, password: string }} params
- * @returns {Promise<{ user: object, accessToken: string, refreshToken: string }>}
+ * @returns {Promise<AuthResult>}
  * @throws {AppError} INVALID_CREDENTIALS | ACCOUNT_DISABLED
  */
 export async function login({ email, password }) {
@@ -78,7 +87,7 @@ export async function login({ email, password }) {
  * Đổi refresh token cũ lấy access token mới (và refresh token mới — "rotation":
  * mỗi refresh token chỉ dùng được MỘT lần; token cũ bị thu hồi).
  * @param {{ refreshToken?: string }} params
- * @returns {Promise<{ accessToken: string, refreshToken: string }>}
+ * @returns {Promise<TokenPair>}
  * @throws {AppError} UNAUTHORIZED | ACCOUNT_DISABLED
  */
 export async function refresh({ refreshToken }) {
@@ -109,7 +118,7 @@ export async function logout({ refreshToken }) {
 /**
  * Thông tin người dùng hiện tại. userId lấy từ token (không từ body).
  * @param {{ userId: string }} params
- * @returns {Promise<object>}
+ * @returns {Promise<PublicUser>}
  * @throws {AppError} UNAUTHORIZED | ACCOUNT_DISABLED
  */
 export async function getMe({ userId }) {
@@ -119,7 +128,7 @@ export async function getMe({ userId }) {
 /**
  * Xác minh email bằng mã 6 số (BR-40, BR-41). Đã xác minh rồi thì trả luôn user.
  * @param {{ userId: string, code: string }} params userId lấy từ token
- * @returns {Promise<object>} user công khai
+ * @returns {Promise<PublicUser>}
  * @throws {AppError} UNAUTHORIZED | ACCOUNT_DISABLED | CODE_INVALID (details.attemptsLeft)
  */
 export async function verifyEmail({ userId, code }) {
@@ -137,7 +146,7 @@ export async function verifyEmail({ userId, code }) {
 /**
  * Gửi lại mã xác minh.
  * @param {{ userId: string }} params
- * @returns {Promise<{ alreadyVerified: boolean }>}
+ * @returns {Promise<ResendResult>}
  * @throws {AppError} UNAUTHORIZED | ACCOUNT_DISABLED | RATE_LIMITED (details.retryAfterSec)
  */
 export async function resendVerificationCode({ userId }) {
@@ -155,7 +164,7 @@ export async function resendVerificationCode({ userId }) {
  * Quên mật khẩu: gửi mã đặt lại NẾU tài khoản tồn tại và đang hoạt động. ⭐ Người gọi không biết được điều đó (BR-42):
  * hàm trả về ngay, việc tra cứu và gửi thư chạy sau, nên phản hồi và thời gian trả lời giống nhau cho mọi email.
  * @param {{ email: string }} params
- * @returns {{ done: Promise<void> }} `done` chỉ để test chờ; controller không dùng
+ * @returns {ResetRequestHandle} `done` chỉ để test chờ; controller không dùng
  */
 export function requestPasswordReset({ email }) {
   const done = (async () => {
@@ -171,6 +180,7 @@ export function requestPasswordReset({ email }) {
  * Đặt mật khẩu mới bằng mã đã gửi qua email. Thành công: thu hồi MỌI phiên đăng nhập và coi email đã xác minh (người đặt lại
  * đã chứng minh đọc được hộp thư). Mọi nguyên nhân thất bại trả CÙNG một lỗi (không lộ email nào tồn tại).
  * @param {{ email: string, code: string, newPassword: string }} params
+ * @returns {Promise<void>}
  * @throws {AppError} CODE_INVALID
  */
 export async function resetPassword({ email, code, newPassword }) {
@@ -247,7 +257,7 @@ export const revokeIfValid = async ({ tokenHash, now }, db = prisma) =>
   (await db.refreshToken.updateMany({ where: { tokenHash, revokedAt: null, expiresAt: { gt: now } }, data: { revokedAt: now } })).count;
 
 /**
- * @returns {Promise<object|null>} bản ghi RefreshToken (không kèm user: user thuộc `user.service`)
+ * @returns {Promise<RefreshToken|null>} bản ghi RefreshToken (không kèm user: user thuộc `user.service`)
  * @internal
  */
 export const findToken = (tokenHash, db = prisma) => db.refreshToken.findUnique({ where: { tokenHash } });

@@ -41,8 +41,8 @@ export const orderInclude = ORDER_INCLUDE;
 
 /**
  * Dòng Order của Prisma (kèm `tickets[].showtime`, xem `ORDER_INCLUDE`) -> cấu trúc `Order` dùng chung (04-api-contract mục 3.4).
- * @param {object} o
- * @returns {object}
+ * @param {OrderWithDetail} o
+ * @returns {OrderDto}
  */
 export function toOrderDto(o) {
   const { showtime } = o.tickets[0]; // suất nằm ở vé; mọi vé của một đơn cùng một suất
@@ -76,6 +76,8 @@ export function toOrderDto(o) {
 
 /**
  * Bước kiểm tra TRƯỚC transaction: các luật không cần khóa gì cả. Trả về ghế + giá đã tính.
+ * @param {{ showtimeId: string, seatIds: string[] }} params
+ * @returns {Promise<HoldRequest>}
  * @throws {AppError} NOT_FOUND | SHOWTIME_CLOSED | SEAT_LIMIT_EXCEEDED | SEAT_UNAVAILABLE | COUPLE_SEAT_INCOMPLETE
  */
 async function validateRequest({ showtimeId, seatIds }) {
@@ -135,7 +137,11 @@ function runHoldTransaction({ userId, showtime, seats, priced, source }) {
   }, TX_OPTIONS);
 }
 
-/** Sau khi thua: tra xem ghế nào đang bị người khác giữ/mua, để báo lại cho client (details của SEAT_UNAVAILABLE). */
+/**
+ * Sau khi thua: tra xem ghế nào đang bị người khác giữ/mua, để báo lại cho client (details của SEAT_UNAVAILABLE).
+ * @param {{ showtimeId: string, seatIds: string[] }} params
+ * @returns {Promise<TakenSeat[]>}
+ */
 async function findConflicts({ showtimeId, seatIds }) {
   return ticketService.findTakenSeats({ showtimeId, seatIds }); // vé HELD còn hạn hoặc đã bán
 }
@@ -144,7 +150,7 @@ async function findConflicts({ showtimeId, seatIds }) {
  * Giữ ghế và tạo đơn PENDING (hạn 10 phút). ⭐ Chống trùng ghế bằng UNIQUE (showtimeId, occupiedSeatId) của Ticket.
  * @param {{ userId: string, showtimeId: string, seatIds: string[], source?: 'WEB' | 'AI_CHAT' }} params
  *   userId lấy từ token, không từ body. `source` mặc định WEB; chỉ kênh trợ lý AI (server) truyền AI_CHAT — API REST không nhận trường này.
- * @returns {Promise<object>} `Order` (04-api-contract mục 3.4)
+ * @returns {Promise<OrderDto>} (04-api-contract mục 3.4)
  * @throws {AppError} EMAIL_NOT_VERIFIED | NOT_FOUND | SHOWTIME_CLOSED | SEAT_LIMIT_EXCEEDED | COUPLE_SEAT_INCOMPLETE | SEAT_UNAVAILABLE
  */
 export async function holdSeats({ userId, showtimeId, seatIds, source = 'WEB' }) {
@@ -174,6 +180,7 @@ export async function holdSeats({ userId, showtimeId, seatIds, source = 'WEB' })
 /**
  * Xem một đơn của chính mình.
  * @param {{ userId: string, orderId: string }} params
+ * @returns {Promise<OrderDto>}
  * @throws {AppError} NOT_FOUND | FORBIDDEN
  */
 export async function getOrder({ userId, orderId }) {
@@ -187,7 +194,7 @@ export async function getOrder({ userId, orderId }) {
  * Hủy đơn đang giữ ghế (BR-07): đơn -> CANCELLED và nhả vé (HELD -> RELEASED), trong một transaction.
  * Chỉ hủy được đơn PENDING còn hạn; sau khi thanh toán thì không hủy (BR-08).
  * @param {{ userId: string, orderId: string }} params
- * @returns {Promise<object>} `Order` đã CANCELLED
+ * @returns {Promise<OrderDto>} đơn đã CANCELLED
  * @throws {AppError} NOT_FOUND | FORBIDDEN | ORDER_EXPIRED | ORDER_NOT_PENDING
  */
 export async function cancelOrder({ userId, orderId }) {
@@ -236,7 +243,7 @@ export async function expirePendingOrders({ now = new Date() } = {}) {
 /**
  * "Vé của tôi": danh sách đơn của chính mình theo trạng thái (mặc định PAID), mới nhất trước.
  * @param {{ userId: string, status?: string, page: number, pageSize: number }} params
- * @returns {Promise<{ items: object[], meta: object }>} items là `OrderSummary` (04-api-contract mục 3.7)
+ * @returns {Promise<Page<OrderSummary>>} (04-api-contract mục 3.7)
  */
 export async function listMyOrders({ userId, status = 'PAID', page, pageSize }) {
   const filter = { userId, status };
@@ -261,7 +268,7 @@ const summarizeShowtime = (showtime) => ({
  * Chi tiết một đơn/vé của mình theo MÃ ĐƠN, kèm nội dung QR (chỉ khi đã thanh toán).
  * Mã của người khác trả NOT_FOUND (không phải FORBIDDEN) để không ai dò được mã nào tồn tại.
  * @param {{ userId: string, code: string }} params code không phân biệt hoa/thường
- * @returns {Promise<object>} `Order` + `qrContent`
+ * @returns {Promise<TicketDetailDto>} `OrderDto` + `qrContent`
  * @throws {AppError} NOT_FOUND
  */
 export async function getMyOrderByCode({ userId, code }) {
@@ -330,7 +337,7 @@ async function withPendingOrder({ userId, orderId }, work) {
 /**
  * Chọn combo bắp nước: THAY CẢ DANH SÁCH (`[]` = bỏ hết). Giá combo được chốt vào đơn lúc này (BR-14).
  * @param {{ userId: string, orderId: string, items: Array<{ comboId: string, quantity: number }> }} params
- * @returns {Promise<object>} `Order` với tổng tiền mới
+ * @returns {Promise<OrderDto>} đơn với tổng tiền mới
  * @throws {AppError} NOT_FOUND | FORBIDDEN | ORDER_EXPIRED | ORDER_NOT_PENDING | VALIDATION_ERROR
  */
 export async function setCombos({ userId, orderId, items }) {
@@ -354,7 +361,7 @@ export async function setCombos({ userId, orderId, items }) {
 /**
  * Áp một mã khuyến mãi (mỗi đơn 1 mã — mã mới thay mã cũ, BR-23). Lượt dùng chưa bị trừ (chỉ trừ khi thanh toán, BR-24).
  * @param {{ userId: string, orderId: string, code: string }} params
- * @returns {Promise<object>} `Order` đã giảm giá
+ * @returns {Promise<OrderDto>} đơn đã giảm giá
  * @throws {AppError} PROMO_INVALID (details.reason) | NOT_FOUND | FORBIDDEN | ORDER_EXPIRED | ORDER_NOT_PENDING
  */
 export async function applyPromotion({ userId, orderId, code }) {
@@ -371,7 +378,7 @@ export async function applyPromotion({ userId, orderId, code }) {
 /**
  * Gỡ mã khuyến mãi khỏi đơn.
  * @param {{ userId: string, orderId: string }} params
- * @returns {Promise<object>} `Order`
+ * @returns {Promise<OrderDto>}
  */
 export function removePromotion({ userId, orderId }) {
   return withPendingOrder({ userId, orderId }, (tx) => setOrderPromotion(orderId, null, tx));
@@ -386,7 +393,7 @@ const POINT_UNIT = 10_000; // BR-25 (Could): 1 điểm / 10.000đ thực trả
 /**
  * Đơn có thể thanh toán: đúng chủ, còn PENDING và còn hạn giữ ghế. Payment gọi trước khi tạo giao dịch.
  * @param {{ userId: string, orderId: string, now?: Date }} params
- * @returns {Promise<object>} dòng Order
+ * @returns {Promise<Order>} dòng Order
  * @throws {AppError} NOT_FOUND | FORBIDDEN | ORDER_NOT_PENDING | ORDER_EXPIRED
  */
 export async function getPayableOrder({ userId, orderId, now = new Date() }) {
@@ -401,7 +408,7 @@ export async function getPayableOrder({ userId, orderId, now = new Date() }) {
 /**
  * Chủ đơn và trạng thái đơn (trang kết quả thanh toán chỉ ĐỌC, không đổi gì).
  * @param {{ orderId: string }} params
- * @returns {Promise<{ userId: string, status: string }|null>} null nếu không có đơn
+ * @returns {Promise<OrderStatusInfo|null>} null nếu không có đơn
  */
 export async function getOrderStatus({ orderId }) {
   const order = await getOrderById(orderId);
@@ -440,7 +447,7 @@ export async function markPaid({ orderId, amount, now }, db) {
  * Đơn chờ hoàn tiền (BR-31): thanh toán đã thu nhưng ghế không còn / số tiền lệch. Gọi trong transaction của payment.
  * @param {string} orderId
  * @param {object} [db]
- * @returns {Promise<object>} Order sau khi đổi
+ * @returns {Promise<Order>} Order sau khi đổi
  */
 export const markRefundPending = (orderId, db) => setOrderStatus(orderId, 'REFUND_PENDING', db);
 
@@ -457,7 +464,7 @@ const findByCode = (code) => findOrderByCode(normalizeTicketCode(code));
  * Thứ tự kiểm tra: chưa trả tiền -> đã dùng -> suất bị hủy -> ngoài khung giờ. Suất đọc ở `order.tickets[0].showtime`.
  * @param {{ status: string, checkedInAt: Date|null, tickets: Array<{ showtime: { startTime: Date, status: string } }> }} order
  * @param {Date} now
- * @returns {{ canCheckIn: true } | { canCheckIn: false, reason: 'NOT_PAID'|'ALREADY_USED'|'SHOWTIME_CANCELLED'|'TOO_EARLY'|'TOO_LATE' }}
+ * @returns {CheckInVerdict}
  */
 export function evaluateCheckIn(order, now) {
   if (order.status !== 'PAID') return { canCheckIn: false, reason: 'NOT_PAID' };
@@ -473,7 +480,7 @@ export function evaluateCheckIn(order, now) {
 /**
  * Tra cứu vé bằng mã (UC13) để nhân viên xem trước khi cho vào.
  * @param {{ code: string, now?: Date }} params code nhận cả mã trần lẫn nội dung QR "CINEMIND:<mã>"
- * @returns {Promise<{ order: object, canCheckIn: boolean, reason?: string }>}
+ * @returns {Promise<CheckInLookup>}
  * @throws {AppError} NOT_FOUND
  */
 export async function lookupForCheckIn({ code, now = new Date() }) {
@@ -487,7 +494,7 @@ export async function lookupForCheckIn({ code, now = new Date() }) {
  * Mỗi vé chỉ dùng được MỘT lần, kể cả khi hai nhân viên quét cùng lúc: việc "đánh dấu đã dùng" là MỘT câu lệnh
  * cập nhật có điều kiện `checkedInAt IS NULL`, nên chỉ một người thắng — giống ý tưởng "để DB làm trọng tài".
  * @param {{ code: string, staffId: string, now?: Date }} params staffId lấy từ token
- * @returns {Promise<object>} `Order` có `checkedInAt`
+ * @returns {Promise<OrderDto>} đơn có `checkedInAt`
  * @throws {AppError} NOT_FOUND | TICKET_NOT_PAID | TICKET_ALREADY_USED | CHECKIN_NOT_ALLOWED
  */
 export async function checkIn({ code, staffId, now = new Date() }) {
@@ -534,18 +541,18 @@ function vnTime(date) {
  * Tìm đơn theo MÃ (đã chuẩn hóa) kèm dữ liệu cho soát vé (gồm trạng thái suất).
  * @internal
  * @param {string} code mã đơn / vé, đã qua normalizeTicketCode
- * @returns {Promise<object|null>}
+ * @returns {Promise<OrderWithDetail|null>}
  */
 export const findOrderByCode = (code, db = prisma) => db.order.findUnique({ where: { code }, include: ORDER_INCLUDE });
 
 /**
- * Đơn thô (không kèm quan hệ). @returns {Promise<object|null>}
+ * Đơn thô (không kèm quan hệ). @returns {Promise<Order|null>}
  * @internal
  */
 export const getOrderById = (orderId, db = prisma) => db.order.findUnique({ where: { id: orderId } });
 
 /**
- * Đơn đầy đủ theo `ORDER_INCLUDE`. @returns {Promise<object|null>}
+ * Đơn đầy đủ theo `ORDER_INCLUDE`. @returns {Promise<OrderWithDetail|null>}
  * @internal
  */
 export const getOrderDetail = (orderId, db = prisma) => db.order.findUnique({ where: { id: orderId }, include: ORDER_INCLUDE });
@@ -581,7 +588,7 @@ export const markOrdersCancelled = (orderIds, db = prisma) =>
  * Tạo đơn (chưa có vé; vé được chèn riêng bằng `ticketService.holdTickets` trong cùng transaction).
  * @internal
  * @param {{ code: string, userId: string, source: string, expiresAt: Date, seatTotal: number, total: number }} data
- * @returns {Promise<object>} Order vừa tạo
+ * @returns {Promise<Order>} Order vừa tạo
  */
 export const insertOrder = (data, db = prisma) => db.order.create({ data });
 
@@ -598,7 +605,7 @@ export const getOrderOwner = (orderId, db = prisma) => db.order.findUnique({ whe
 export const findOrderStatus = (orderId, db = prisma) => db.order.findUnique({ where: { id: orderId }, select: { status: true } });
 
 /**
- * Đơn đầy đủ theo MÃ (cho "vé của tôi"). @returns {Promise<object|null>}
+ * Đơn đầy đủ theo MÃ (cho "vé của tôi"). @returns {Promise<OrderWithDetail|null>}
  * @internal
  */
 export const getOrderDetailByCode = (code, db = prisma) => db.order.findUnique({ where: { code }, include: ORDER_INCLUDE });
