@@ -131,7 +131,7 @@ async function nextBase(sessionId) {
  * Nhận một tin nhắn của khách, cho Agent xử lý, lưu hội thoại.
  * Tool GHI (giữ ghế, combo, mã, link thanh toán, hủy đơn) KHÔNG chạy ở đây — kết quả có thể kèm `pendingAction` chờ khách xác nhận.
  * @param {{ userId: string, sessionId?: string, text: string, now?: Date }} params
- * @returns {Promise<{ sessionId: string, reply: { text: string, pendingAction: { actionId: string, tool: string, summary: string, expiresAt: string }|null } }>}
+ * @returns {Promise<ChatReply>}
  * @throws {AppError} VALIDATION_ERROR | RATE_LIMITED | AI_UNAVAILABLE | NOT_FOUND | FORBIDDEN
  */
 export async function chat({ userId, sessionId, text, now = new Date() }) {
@@ -196,7 +196,7 @@ function explainFailure(err) {
  *   nên bấm đúp hay gửi song song chỉ một request thắng — các request còn lại nhận NOT_FOUND.
  * - Thất bại nghiệp vụ (SEAT_UNAVAILABLE, PROMO_INVALID...) được diễn đạt trong `reply`, không trả lỗi HTTP.
  * @param {{ userId: string, sessionId: string, actionId: string, approve: boolean, now?: Date }} params
- * @returns {Promise<{ reply: { text: string, order?: object, paymentUrl?: string } }>}
+ * @returns {Promise<ConfirmReply>}
  * @throws {AppError} VALIDATION_ERROR | NOT_FOUND (không có việc chờ / đã dùng / hết hạn) | FORBIDDEN
  */
 export async function confirm({ userId, sessionId, actionId, approve, now = new Date() }) {
@@ -242,7 +242,7 @@ export async function confirm({ userId, sessionId, actionId, approve, now = new 
 /**
  * Nạp lại khung chat (sau khi tải lại trang): các tin hiển thị được và việc đang chờ xác nhận (nếu còn hạn).
  * @param {{ userId: string, sessionId: string, now?: Date }} params
- * @returns {Promise<{ sessionId: string, status: string, messages: Array<{ role: 'USER'|'ASSISTANT', text: string, createdAt: Date }>, pendingAction: object|null }>}
+ * @returns {Promise<ChatSessionView>}
  * @throws {AppError} NOT_FOUND | FORBIDDEN
  */
 export async function getSession({ userId, sessionId, now = new Date() }) {
@@ -275,7 +275,7 @@ export async function closeSession({ userId, sessionId }) {
 // =============================================================================================
 
 /**
- * @returns {Promise<object|null>} ChatSession
+ * @returns {Promise<ChatSession|null>}
  * @internal
  */
 export const getSessionById = (sessionId, db = prisma) => db.chatSession.findUnique({ where: { id: sessionId } });

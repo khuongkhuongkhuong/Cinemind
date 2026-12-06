@@ -17,7 +17,8 @@ export function getDayType({ startTime }) {
  * Giá gốc của suất chiếu, tra từ bảng PriceRule theo định dạng + loại ngày (BR-12).
  * Dùng khi admin tạo suất mà không gửi `basePrice`.
  * @param {{ format: 'F2D' | 'F3D' | 'IMAX', startTime: Date }} params
- * @returns {Promise<{ basePrice: number, dayType: string }>}
+ * @returns {Promise<BasePriceResult>}
+ * @throws {AppError} NOT_FOUND
  */
 export async function getBasePrice({ format, startTime }) {
   const dayType = getDayType({ startTime });
@@ -28,7 +29,7 @@ export async function getBasePrice({ format, startTime }) {
 
 /**
  * Bảng phụ thu theo loại ghế, ví dụ { STANDARD: 0, VIP: 15000, COUPLE: 20000 }.
- * @returns {Promise<Record<'STANDARD' | 'VIP' | 'COUPLE', number>>}
+ * @returns {Promise<SurchargeTable>}
  */
 export async function getSurcharges() {
   const rows = await getAllSurcharges();
@@ -47,7 +48,7 @@ export async function getSurcharges() {
  *   surcharges: Record<string, number>,
  *   seats: Array<{ id: string, type: 'STANDARD' | 'VIP' | 'COUPLE', pairCode?: string | null }>
  * }} params
- * @returns {{ seats: Array<{ id: string, price: number, pairPrice?: number }>, total: number }}
+ * @returns {SeatPricing}
  *   `pairPrice` (chỉ ghế đôi) = giá cả cặp, để sơ đồ ghế hiển thị.
  */
 export function calcSeatPrices({ basePrice, surcharges, seats }) {
@@ -67,7 +68,7 @@ export function calcSeatPrices({ basePrice, surcharges, seats }) {
 /**
  * Giá từng ghế của một suất: lấy bảng phụ thu rồi tính (BR-11, BR-13). Gộp `getSurcharges` + `calcSeatPrices` cho các service khác.
  * @param {{ basePrice: number, seats: Array<{ id: string, type: 'STANDARD' | 'VIP' | 'COUPLE', pairCode?: string | null }> }} params
- * @returns {Promise<{ seats: Array<{ id: string, price: number, pairPrice?: number }>, total: number }>}
+ * @returns {Promise<SeatPricing>}
  */
 export async function priceSeats({ basePrice, seats }) {
   return calcSeatPrices({ basePrice, surcharges: await getSurcharges(), seats });
@@ -82,13 +83,13 @@ export async function priceSeats({ basePrice, seats }) {
  * Dòng bảng giá gốc theo định dạng + loại ngày (BR-12).
  * @internal
  * @param {{ format: 'F2D'|'F3D'|'IMAX', dayType: 'WEEKDAY'|'WEEKEND' }} key
- * @returns {Promise<object|null>} PriceRule hoặc null
+ * @returns {Promise<PriceRule|null>}
  */
 export const findPriceRule = ({ format, dayType }, db = prisma) =>
   db.priceRule.findUnique({ where: { format_dayType: { format, dayType } } });
 
 /**
- * Toàn bộ phụ thu theo loại ghế (BR-13). @returns {Promise<Array<{ seatType: string, surcharge: number }>>}
+ * Toàn bộ phụ thu theo loại ghế (BR-13). @returns {Promise<SeatTypeSurcharge[]>}
  * @internal
  */
 export const getAllSurcharges = (db = prisma) => db.seatTypeSurcharge.findMany();

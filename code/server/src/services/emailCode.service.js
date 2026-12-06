@@ -22,7 +22,7 @@ const seconds = (ms) => Math.max(1, Math.ceil(ms / 1000));
 /**
  * Cấp mã mới (thay mã cũ cùng mục đích).
  * @param {{ userId: string, purpose: 'VERIFY_EMAIL'|'RESET_PASSWORD', now?: Date }} params
- * @returns {Promise<{ issued: true, code: string } | { issued: false, retryAfterSec: number }>}
+ * @returns {Promise<IssueCodeResult>}
  *   `issued: false` khi đang trong 60 giây chờ hoặc đã hết 5 mã trong giờ.
  */
 export async function issueCode({ userId, purpose, now = new Date() }) {
@@ -58,7 +58,7 @@ export async function issueCode({ userId, purpose, now = new Date() }) {
  * Kiểm mã và DÙNG LUÔN nếu đúng. Mỗi lần gọi tính một lượt nhập, kể cả khi nhiều yêu cầu đến cùng lúc.
  * Đừng gọi trong transaction sẽ rollback khi mã sai: lượt nhập phải được ghi lại.
  * @param {{ userId: string, purpose: 'VERIFY_EMAIL'|'RESET_PASSWORD', code: string, now?: Date }} params
- * @returns {Promise<{ ok: true } | { ok: false, attemptsLeft: number }>} `attemptsLeft = 0`: phải xin mã mới
+ * @returns {Promise<ConsumeCodeResult>} `attemptsLeft = 0`: phải xin mã mới
  */
 export async function consumeCode({ userId, purpose, code, now = new Date() }) {
   // (1) Giành MỘT lượt nhập bằng một câu cập nhật có điều kiện: 100 yêu cầu song song vẫn chỉ 5 yêu cầu được so mã.
@@ -80,7 +80,10 @@ export const discardCode = ({ userId, purpose }, db) => deleteCodes({ userId, pu
 // TRUY VẤN NỘI BỘ (@internal) — bảng EmailCode.
 // =============================================================================================
 
-/** @internal */
+/**
+ * @internal
+ * @returns {Promise<EmailCode|null>}
+ */
 export const findCode = ({ userId, purpose }, db = prisma) => db.emailCode.findUnique({ where: { userId_purpose: { userId, purpose } } });
 
 /** @internal */

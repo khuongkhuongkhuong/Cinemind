@@ -45,7 +45,12 @@ export function vnDayRange(dateStr) {
   return { from, to: new Date(from.getTime() + 24 * 3600_000) };
 }
 
-/** Dòng Prisma -> ShowtimeDetail (04-api-contract mục 3.3). */
+/**
+ * Dòng Showtime (kèm phim / phòng / rạp) -> ShowtimeDetail (04-api-contract mục 3.3). Hàm thuần.
+ * @param {ShowtimeWithDetail} s
+ * @param {Date} now
+ * @returns {ShowtimeDetail}
+ */
 export const toDetail = (s, now) => ({
   id: s.id,
   startTime: s.startTime,
@@ -61,7 +66,7 @@ export const toDetail = (s, now) => ({
 /**
  * Lịch chiếu của một phim trong một ngày, nhóm theo rạp -> (định dạng, phụ đề/lồng tiếng).
  * @param {{ movieId: string, date: string, cityId: string }} params date dạng YYYY-MM-DD (giờ VN)
- * @returns {Promise<{ date: string, cinemas: object[] }>}
+ * @returns {Promise<MovieSchedule>}
  * @throws {AppError} NOT_FOUND
  */
 export async function listShowtimesByMovie({ movieId, date, cityId }) {
@@ -90,6 +95,7 @@ export async function listShowtimesByMovie({ movieId, date, cityId }) {
 /**
  * Chi tiết một suất chiếu.
  * @param {{ showtimeId: string }} params
+ * @returns {Promise<ShowtimeDetail>}
  * @throws {AppError} NOT_FOUND
  */
 export async function getShowtime({ showtimeId }) {
@@ -99,7 +105,7 @@ export async function getShowtime({ showtimeId }) {
 /**
  * Nạp một suất chiếu từ CSDL; dùng chung cho các service khác (seat, order) để cùng một thông báo NOT_FOUND.
  * @param {{ showtimeId: string, withDetail?: boolean }} params `withDetail`: kèm phim / phòng / rạp (cho `toDetail`)
- * @returns {Promise<object>} dòng Showtime (kèm quan hệ nếu `withDetail`)
+ * @returns {Promise<ShowtimeWithDetail|Showtime>} dòng Showtime (kèm phim / phòng / rạp nếu `withDetail`)
  * @throws {AppError} NOT_FOUND
  */
 export async function loadShowtime({ showtimeId, withDetail = false }) {
@@ -111,7 +117,7 @@ export async function loadShowtime({ showtimeId, withDetail = false }) {
 /**
  * Suất chiếu CÒN MỞ BÁN (BR-04) — order.service gọi khi giữ ghế.
  * @param {{ showtimeId: string, now?: Date }} params
- * @returns {Promise<object>} dòng Showtime
+ * @returns {Promise<ShowtimeWithDetail>}
  * @throws {AppError} NOT_FOUND | SHOWTIME_CLOSED
  */
 export async function getOpenShowtime({ showtimeId, now = new Date() }) {
@@ -160,6 +166,7 @@ const fieldError = (field, message) => new AppError('VALIDATION_ERROR', { detail
 /**
  * Danh sách suất chiếu cho trang quản trị.
  * @param {{ cinemaId?: string, roomId?: string, date?: string, page: number, pageSize: number }} params date: YYYY-MM-DD (giờ VN)
+ * @returns {Promise<Page<AdminShowtimeListItem>>}
  */
 export async function listAdminShowtimes({ cinemaId, roomId, date, page, pageSize }) {
   const range = date ? vnDayRange(date) : {};
@@ -177,7 +184,7 @@ export async function listAdminShowtimes({ cinemaId, roomId, date, page, pageSiz
 /**
  * Tạo suất chiếu. Server tự tính `endTime` (thời lượng phim + 15 phút dọn phòng) và `basePrice` từ bảng giá nếu không gửi.
  * @param {{ movieId: string, roomId: string, startTime: Date, format: string, audio: string, basePrice?: number }} params
- * @returns {Promise<object>} suất vừa tạo
+ * @returns {Promise<AdminShowtime>} suất vừa tạo
  * @throws {AppError} NOT_FOUND | VALIDATION_ERROR | SHOWTIME_OVERLAP
  */
 export async function createShowtime({ movieId, roomId, startTime, format, audio, basePrice }) {
@@ -228,8 +235,7 @@ function judgeCandidates(candidates, existing, now) {
  * Suất lỗi bị bỏ qua và nêu lý do; `dryRun` chỉ xem trước, không ghi gì.
  * @param {{ movieId: string, roomId: string, dates: string[], times: string[], format: string, audio: string, basePrice?: number, dryRun?: boolean }} params
  *   `dates`: YYYY-MM-DD · `times`: HH:mm
- * @returns {Promise<{ dryRun: boolean, okCount: number, skippedCount: number, items: Array<{ date: string, time: string, startTime: Date,
- *   endTime: Date, basePrice: number, result: 'OK'|'PAST'|'OVERLAP'|'BATCH_OVERLAP', conflict: object|null }> }>}
+ * @returns {Promise<BulkShowtimeResult>}
  * @throws {AppError} NOT_FOUND | VALIDATION_ERROR
  */
 export async function createShowtimesBulk({ movieId, roomId, dates, times, format, audio, basePrice, dryRun = false }) {
@@ -272,6 +278,7 @@ export async function createShowtimesBulk({ movieId, roomId, dates, times, forma
  * Sửa suất chiếu. Suất đã có người mua/giữ thì không sửa được (RESOURCE_IN_USE).
  * Đổi giờ hoặc định dạng mà không gửi `basePrice` thì giá gốc được tính lại từ bảng giá.
  * @param {{ showtimeId: string, movieId?: string, roomId?: string, startTime?: Date, format?: string, audio?: string, basePrice?: number }} params
+ * @returns {Promise<AdminShowtime>}
  * @throws {AppError} NOT_FOUND | VALIDATION_ERROR | RESOURCE_IN_USE | SHOWTIME_OVERLAP
  */
 export async function updateShowtime({ showtimeId, ...changes }) {
@@ -313,6 +320,7 @@ export async function updateShowtime({ showtimeId, ...changes }) {
  * Hủy suất chiếu (không xóa, để giữ lịch sử). Suất đã có người mua/giữ thì phải xử lý đơn trước (RESOURCE_IN_USE).
  * Gọi lại trên suất đã hủy: trả nguyên suất đó (idempotent).
  * @param {{ showtimeId: string }} params
+ * @returns {Promise<AdminShowtime>}
  * @throws {AppError} NOT_FOUND | RESOURCE_IN_USE
  */
 export async function cancelShowtime({ showtimeId }) {
@@ -353,7 +361,7 @@ export async function roomHasUpcomingSales({ roomId, now = new Date() }, db) {
  * Lịch chiếu của MỘT RẠP trong một ngày, nhóm theo phim -> (định dạng, phụ đề/lồng tiếng) (docs 3.2b).
  * Chỉ suất OPEN; rạp đã tắt coi như không tồn tại với khách.
  * @param {{ cinemaId: string, date: string }} params date dạng YYYY-MM-DD (giờ VN)
- * @returns {Promise<{ date: string, cinema: object, movies: object[] }>}
+ * @returns {Promise<CinemaSchedule>}
  * @throws {AppError} NOT_FOUND
  */
 export async function listShowtimesByCinema({ cinemaId, date }) {
@@ -388,8 +396,7 @@ export async function listShowtimesByCinema({ cinemaId, date }) {
  * @param {{ date: string, movieId?: string, cinemaId?: string, cityId?: string, cityName?: string,
  *   timeFrom?: string, timeTo?: string, format?: 'F2D'|'F3D'|'IMAX', limit?: number }} params
  *   `date`: YYYY-MM-DD (giờ VN, bắt buộc) · `timeFrom`/`timeTo`: HH:mm giờ VN · `cityName`: tên thành phố, không dấu cũng được.
- * @returns {Promise<Array<{ showtimeId: string, movieId: string, movieTitle: string, cinemaId: string, cinemaName: string,
- *   startTime: Date, startTimeLocal: string, dateLocal: string, format: string, audio: string, basePrice: number, availableSeatCount: number }>>}
+ * @returns {Promise<ShowtimeSearchItem[]>}
  *   Sắp theo giờ chiếu; suất đã đóng bán (BR-04) và suất đã hủy không có trong kết quả.
  * @throws {AppError} VALIDATION_ERROR
  */
@@ -447,7 +454,7 @@ export async function findShowtimes({ date, movieId, cinemaId, cityId, cityName,
 // =============================================================================================
 
 /**
- * @returns {Promise<object|null>} suất kèm phim + phòng + rạp
+ * @returns {Promise<ShowtimeWithDetail|null>} suất kèm phim + phòng + rạp
  * @internal
  */
 export const getShowtimeDetail = (showtimeId, db = prisma) => db.showtime.findUnique({ where: { id: showtimeId }, include: SHOWTIME_INCLUDE });
@@ -566,7 +573,7 @@ export const findOverlapInRoom = ({ roomId, startTime, endTime, excludeId }, db 
   });
 
 /**
- * Thêm suất. @returns {Promise<object>} theo `ADMIN_SELECT`
+ * Thêm suất. @returns {Promise<object>} theo `ADMIN_SELECT` (xem `AdminShowtime`, trước khi `toAdminShowtime` đổi dạng)
  * @internal
  */
 export const insertShowtime = ({ movieId, roomId, startTime, endTime, format, audio, basePrice }, db = prisma) =>
@@ -594,7 +601,7 @@ export const updateShowtimeById = (showtimeId, data, db = prisma) =>
   db.showtime.update({ where: { id: showtimeId }, data, select: ADMIN_SELECT });
 
 /**
- * @returns {Promise<object|null>} Showtime thô (không kèm quan hệ)
+ * @returns {Promise<Showtime|null>} Showtime thô (không kèm quan hệ)
  * @internal
  */
 export const getShowtimeById = (showtimeId, db = prisma) => db.showtime.findUnique({ where: { id: showtimeId } });

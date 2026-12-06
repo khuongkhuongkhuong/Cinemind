@@ -62,7 +62,7 @@ const serialize = (result) => {
  * @param {{ userId: string, llm: { complete: Function }, system: string,
  *   history: Array<object>, now?: Date, maxSteps?: number }} params
  *   `history` là các tin ĐÃ CÓ (gồm cả tin mới nhất của khách ở cuối), theo giao diện trong llm/index.js.
- * @returns {Promise<{ text: string, pendingAction: object|null, newMessages: Array<object>, usage: { inputTokens: number, outputTokens: number }, steps: number }>}
+ * @returns {Promise<AgentTurnResult>}
  *   `newMessages` là các tin phát sinh trong lượt này (assistant / tool) để lưu vào ChatMessage.
  */
 export async function runAgentTurn({ userId, llm, system, history, now = new Date(), maxSteps = MAX_STEPS }) {

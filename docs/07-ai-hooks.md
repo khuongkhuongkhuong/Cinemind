@@ -222,7 +222,7 @@ Một số tool trong mục 2 chưa có service tương ứng, hoặc tên khác
 - Lược đồ công cụ được **rút gọn** cho Gemini (kiểu viết HOA; bỏ `additionalProperties`, `$schema`, `format: uuid`…); công cụ không tham số thì không gửi `parameters`. Chữ ký "suy nghĩ" của mô hình (thought signature) được giấu sau dấu `|` trong `id` của lời gọi công cụ để gửi lại nguyên vẹn ở lượt sau mà không đổi giao diện LLM.
 - Khóa đi trong header `x-goog-api-key` (không nằm trong địa chỉ); thử lại **một lần** với 429 / 500 / 503; thông báo lỗi chỉ chứa mã trạng thái. Bộ lọc an toàn chặn → trả lời lịch sự; bị cắt giữa lúc viết lời gọi công cụ thì KHÔNG chạy tham số dở dang (khách thấy `AI_UNAVAILABLE`).
 - Nối lúc khởi động (`server.js` → `ai/llm/factory.js`) chỉ khi có `GEMINI_API_KEY` trong `.env`; không có khóa thì trợ lý tắt và phần còn lại hoạt động bình thường. Khóa chỉ đọc ở `config/env.js`, `server.js` và `factory.js`, không bao giờ in ra log (test kiến trúc kiểm).
-- Test: `tests/ai.gemini.test.js` (15 ca, dùng `fetch` GIẢ — không tốn token): dịch tin nhắn / công cụ (cả 14 công cụ thật), tham số gửi đi, thử lại, chặn an toàn, cắt cụt, trọn vòng Agent + chat service, cấu hình. `npm run ai:check` thử nhanh với khóa thật.
+- Test: `tests/ai.gemini.test.js` (13 ca, dùng `fetch` GIẢ — không tốn token): dịch tin nhắn / công cụ (cả 14 công cụ thật), tham số gửi đi, thử lại, chặn an toàn, cắt cụt, trọn vòng Agent + chat service, cấu hình. `npm run ai:check` thử nhanh với khóa thật.
 - Chỉnh prompt sau khi thử thật: thêm quy tắc "KHÔNG dùng markdown" vì mô hình trả lời kèm dấu `**` mà khung chat chỉ hiện chữ thuần.
 
 **Ghi chú thực hiện bước 6 (giao diện chat, 23/11/2026) ✅:**
