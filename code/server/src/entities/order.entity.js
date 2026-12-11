@@ -41,9 +41,18 @@ export class Order {
    * @throws {AppError} FORBIDDEN | ORDER_NOT_PENDING | ORDER_EXPIRED
    */
   assertPayableBy(userId, now) {
-    if (this.userId !== userId) throw new AppError('FORBIDDEN');
+    if (!this.isOwnedBy(userId)) throw new AppError('FORBIDDEN');
     if (this.status !== 'PENDING') throw new AppError('ORDER_NOT_PENDING');
     if (this.isExpired(now)) throw new AppError('ORDER_EXPIRED');
+  }
+
+  /**
+   * Đơn có phải của `userId` không? (userId luôn lấy từ token, không từ body)
+   * @param {string} userId
+   * @returns {boolean}
+   */
+  isOwnedBy(userId) {
+    return this.userId === userId;
   }
 
   /**

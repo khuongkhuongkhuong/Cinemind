@@ -234,13 +234,6 @@ export {};
  * @property {'PENDING'|'SUCCESS'|'FAILED'} paymentStatus
  */
 
-/**
- * Chủ đơn và trạng thái đơn (`order.getOrderStatus`).
- * @typedef {object} OrderStatusInfo
- * @property {string} userId
- * @property {string} status
- */
-
 // ---------------------------------------------------------------------------------------------
 // 4. Soát vé (docs/04 mục 3.8)
 // ---------------------------------------------------------------------------------------------

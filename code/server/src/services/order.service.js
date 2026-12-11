@@ -80,7 +80,7 @@ function runHoldTransaction({ userId, showtime, seats, priced, source }) {
     }
 
     // 2. Tạo đơn (PENDING, hạn 10 phút).
-    const order = await insertOrder({
+    const orderId = await insertOrder({
       code: generateOrderCode(),
       userId,
       source,
@@ -93,13 +93,13 @@ function runHoldTransaction({ userId, showtime, seats, priced, source }) {
     //    UNIQUE (showtimeId, occupiedSeatId) của PostgreSQL cho đúng một người thắng mỗi ghế; trùng ghế nào => P2002 => ROLLBACK.
     //    TUYỆT ĐỐI không dùng skipDuplicates: nó lặng lẽ bỏ ghế trùng và gây bán trùng.
     await ticketService.holdTickets({
-      orderId: order.id,
+      orderId,
       showtimeId: showtime.id,
       now,
       seats: seats.map((s) => ({ seatId: s.id, seatLabel: s.getLabel(), seatType: s.type, price: priceBySeat.get(s.id) })),
     }, tx);
 
-    return getOrderDetail(order.id, tx);
+    return getOrderDetail(orderId, tx);
   }, TX_OPTIONS);
 }
 
@@ -152,7 +152,7 @@ export async function holdSeats({ userId, showtimeId, seatIds, source = 'WEB' })
 export async function getOrder({ userId, orderId }) {
   const order = await getOrderDetail(orderId);
   if (!order) throw new AppError('NOT_FOUND', { message: 'Không tìm thấy đơn hàng.' });
-  if (order.userId !== userId) throw new AppError('FORBIDDEN');
+  if (!order.isOwnedBy(userId)) throw new AppError('FORBIDDEN');
   return order.toDto();
 }
 
@@ -166,7 +166,7 @@ export async function getOrder({ userId, orderId }) {
 export async function cancelOrder({ userId, orderId }) {
   const order = await getOrderOwner(orderId);
   if (!order) throw new AppError('NOT_FOUND', { message: 'Không tìm thấy đơn hàng.' });
-  if (order.userId !== userId) throw new AppError('FORBIDDEN');
+  if (!order.isOwnedBy(userId)) throw new AppError('FORBIDDEN');
 
   const cancelled = await runInTransaction(async (tx) => {
     // Cập nhật CÓ ĐIỀU KIỆN trong một câu lệnh: nếu IPN thanh toán vừa chuyển đơn sang PAID cùng lúc,
@@ -239,7 +239,7 @@ const summarizeShowtime = (showtime) => ({
  */
 export async function getMyOrderByCode({ userId, code }) {
   const order = await getOrderDetailByCode(code.toUpperCase());
-  if (!order || order.userId !== userId) throw new AppError('NOT_FOUND', { message: 'Không tìm thấy vé.' });
+  if (!order || !order.isOwnedBy(userId)) throw new AppError('NOT_FOUND', { message: 'Không tìm thấy vé.' });
   return { ...order.toDto(), qrContent: order.status === 'PAID' ? `CINEMIND:${order.code}` : null };
 }
 
@@ -286,7 +286,7 @@ async function recalcOrder(tx, orderId) {
 async function withPendingOrder({ userId, orderId }, work) {
   const order = await getOrderOwner(orderId);
   if (!order) throw new AppError('NOT_FOUND', { message: 'Không tìm thấy đơn hàng.' });
-  if (order.userId !== userId) throw new AppError('FORBIDDEN');
+  if (!order.isOwnedBy(userId)) throw new AppError('FORBIDDEN');
 
   await runInTransaction(async (tx) => {
     const count = await touchPendingOrder({ orderId, now: new Date() }, tx);
@@ -371,11 +371,10 @@ export async function getPayableOrder({ userId, orderId, now = new Date() }) {
 /**
  * Chủ đơn và trạng thái đơn (trang kết quả thanh toán chỉ ĐỌC, không đổi gì).
  * @param {{ orderId: string }} params
- * @returns {Promise<OrderStatusInfo|null>} null nếu không có đơn
+ * @returns {Promise<Order|null>} null nếu không có đơn
  */
 export async function getOrderStatus({ orderId }) {
-  const order = await getOrderById(orderId);
-  return order ? { userId: order.userId, status: order.status } : null;
+  return getOrderById(orderId);
 }
 
 /**
@@ -534,15 +533,15 @@ export const markOrdersCancelled = (orderIds, db = prisma) =>
  * Tạo đơn (chưa có vé; vé được chèn riêng bằng `ticketService.holdTickets` trong cùng transaction).
  * @internal
  * @param {{ code: string, userId: string, source: string, expiresAt: Date, seatTotal: number, total: number }} data
- * @returns {Promise<Order>} Order vừa tạo
+ * @returns {Promise<string>} id đơn vừa tạo (hàm ghi không dựng thực thể; lỗi P2002 đi xuyên ra)
  */
-export const insertOrder = async (data, db = prisma) => toOrder(await db.order.create({ data }));
+export const insertOrder = async (data, db = prisma) => (await db.order.create({ data, select: { id: true } })).id;
 
 /**
- * Chỉ chủ đơn. @returns {Promise<{ userId: string }|null>}
+ * Chỉ chủ đơn. @returns {Promise<Order|null>} (chỉ có `userId`; dùng `order.isOwnedBy`)
  * @internal
  */
-export const getOrderOwner = (orderId, db = prisma) => db.order.findUnique({ where: { id: orderId }, select: { userId: true } });
+export const getOrderOwner = async (orderId, db = prisma) => toOrder(await db.order.findUnique({ where: { id: orderId }, select: { userId: true } }));
 
 /**
  * Chỉ trạng thái. @returns {Promise<{ status: string }|null>}

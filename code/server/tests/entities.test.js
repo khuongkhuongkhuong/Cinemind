@@ -202,3 +202,17 @@ test('ChatMessage.toLlmMessage: USER / ASSISTANT (kèm toolCalls) / TOOL (kèm c
   assert.deepEqual(new ChatMessage({ role: 'TOOL', content: '{}', toolName: 'find_showtimes', toolInput: { callId: 'c1' } }).toLlmMessage(),
     { role: 'tool', toolCallId: 'c1', name: 'find_showtimes', content: '{}' });
 });
+
+test('Order.isOwnedBy: đúng chủ đơn mới true; assertPayableBy dùng lại (sai chủ -> FORBIDDEN)', () => {
+  const o = new Order({ userId: 'u1', status: 'PENDING', expiresAt: new Date(Date.now() + 60_000) });
+  assert.equal(o.isOwnedBy('u1'), true);
+  assert.equal(o.isOwnedBy('u2'), false);
+  assert.throws(() => o.assertPayableBy('u2', new Date()), { code: 'FORBIDDEN' });
+});
+
+test('Payment.toVnpAmount (VND × 100) và toStatusDto (đúng ba trường của API)', () => {
+  const p = new Payment({ orderId: 'o1', amount: 155_000, status: 'PENDING' });
+  assert.equal(p.toVnpAmount(), 15_500_000);
+  assert.equal(p.matchesVnpAmount(p.toVnpAmount()), true);
+  assert.deepEqual(p.toStatusDto({ status: 'PAID' }), { orderId: 'o1', orderStatus: 'PAID', paymentStatus: 'PENDING' });
+});

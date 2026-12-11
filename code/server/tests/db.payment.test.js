@@ -44,9 +44,10 @@ after(async () => {
 
 // Vé RELEASED (không chiếm ghế): test này chỉ kiểm câu lệnh của payment / order; việc chiếm / bán ghế kiểm ở dao.ticket.test.js.
 const mkOrder = async (who, labels = ['A1'], extra = {}) => {
-  const o = await orderSvc.insertOrder({
+  const id = await orderSvc.insertOrder({
     code: `DP${RUN}${process.pid}${n++}`.slice(-10), userId: who.id, source: 'WEB', expiresAt: future(), seatTotal: 100_000, total: 100_000, ...extra,
   });
+  const o = await prisma.order.findUnique({ where: { id } });
   await prisma.ticket.createMany({
     data: labels.map((l) => ({ orderId: o.id, showtimeId: showtime.id, seatId: seatId(l), seatLabel: l, seatType: 'STANDARD', price: 50_000, status: 'RELEASED' })),
   });

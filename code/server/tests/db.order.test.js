@@ -45,9 +45,10 @@ const past = () => new Date(Date.now() - minute);
  * vướng UNIQUE; việc chiếm ghế được kiểm riêng trong dao.ticket.test.js.
  */
 const mkOrder = async (who, { status, expiresAt = future(), labels = ['A1'] } = {}) => {
-  const o = await orderSvc.insertOrder({
+  const id = await orderSvc.insertOrder({
     code: `DB${RUN}${process.pid}${n++}`.slice(-10), userId: who.id, source: 'WEB', expiresAt, seatTotal: 100_000, total: 100_000,
   });
+  const o = await prisma.order.findUnique({ where: { id } });
   await prisma.ticket.createMany({
     data: labels.map((l) => ({ orderId: o.id, showtimeId: showtime.id, seatId: seatId(l), seatLabel: l, seatType: 'STANDARD', price: 50_000, status: 'RELEASED' })),
   });
@@ -62,7 +63,7 @@ test('insertOrder: tạo đơn (mặc định PENDING, chưa có suất — su�
   assert.deepEqual(detail.tickets.map((s) => [s.seatLabel, s.price]), [['A1', 50_000], ['A2', 50_000]]);
   assert.equal(detail.showtime, undefined); // Order không còn showtime
   assert.equal(detail.tickets[0].showtime.id, showtime.id); // suất lấy qua vé
-  assert.deepEqual(await orderSvc.getOrderOwner(o.id), { userId: user.id });
+  assert.deepEqual({ ...(await orderSvc.getOrderOwner(o.id)) }, { userId: user.id });
   assert.deepEqual(await orderSvc.findOrderStatus(o.id), { status: 'PENDING' });
   assert.equal((await orderSvc.getOrderDetailByCode(o.code)).id, o.id);
   for (const fn of ['getOrderDetail', 'getOrderOwner', 'findOrderStatus', 'getOrderDetailByCode']) {

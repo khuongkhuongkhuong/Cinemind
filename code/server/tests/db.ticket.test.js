@@ -43,9 +43,12 @@ after(async () => {
 
 const future = () => new Date(Date.now() + 10 * minute);
 const past = () => new Date(Date.now() - minute);
-const mkOrder = (who, { expiresAt = future(), status } = {}, db) => orderSvc.insertOrder({
-  code: `DT${RUN}${process.pid}${n++}`.slice(-10), userId: who.id, source: 'WEB', expiresAt, seatTotal: 1, total: 1, ...(status && { status }),
-}, db);
+const mkOrder = async (who, { expiresAt = future(), status } = {}, db = prisma) => {
+  const id = await orderSvc.insertOrder({
+    code: `DT${RUN}${process.pid}${n++}`.slice(-10), userId: who.id, source: 'WEB', expiresAt, seatTotal: 1, total: 1, ...(status && { status }),
+  }, db);
+  return db.order.findUnique({ where: { id } });
+};
 const row = (orderId, st, label, extra = {}) => ({ orderId, showtimeId: st.id, seatId: seatId(label), seatLabel: label, seatType: 'STANDARD', price: 50_000, ...extra });
 const ticketsOf = (orderId) => prisma.ticket.findMany({ where: { orderId }, orderBy: { seatLabel: 'asc' } });
 const reset = () => prisma.order.deleteMany({ where: { userId: { in: [user.id, other.id] } } });

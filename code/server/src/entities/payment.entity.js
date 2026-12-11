@@ -24,6 +24,23 @@ export class Payment {
    * @returns {boolean}
    */
   matchesVnpAmount(vnpAmount) {
-    return Number(vnpAmount) === this.amount * 100;
+    return Number(vnpAmount) === this.toVnpAmount();
+  }
+
+  /**
+   * Số tiền theo đơn vị của VNPay (VND × 100) — quy tắc ×100 chỉ nằm ở đây.
+   * @returns {number}
+   */
+  toVnpAmount() {
+    return this.amount * 100;
+  }
+
+  /**
+   * Kết quả cho trang kết quả thanh toán (GET /payments/:txnRef/status).
+   * @param {{ status: string }} order đơn của giao dịch này
+   * @returns {import('../types.js').PaymentStatusDto}
+   */
+  toStatusDto(order) {
+    return { orderId: this.orderId, orderStatus: order.status, paymentStatus: this.status };
   }
 }

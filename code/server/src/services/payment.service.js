@@ -37,7 +37,7 @@ export async function createPayment({ userId, orderId, bankCode, ipAddr = '127.0
     vnp_Version: '2.1.0',
     vnp_Command: 'pay',
     vnp_TmnCode: env.VNP_TMN_CODE,
-    vnp_Amount: payment.amount * 100, // VNPay quy định nhân 100, bỏ phần thập phân
+    vnp_Amount: payment.toVnpAmount(), // VNPay quy định nhân 100
     vnp_CreateDate: formatVnpDate(new Date()),
     vnp_ExpireDate: formatVnpDate(order.expiresAt),
     vnp_CurrCode: 'VND',
@@ -138,8 +138,8 @@ async function confirmInTransaction(tx, payment, query) {
 export async function getPaymentStatus({ userId, txnRef }) {
   const payment = await findPaymentByTxnRef(txnRef);
   const order = payment && (await orderService.getOrderStatus({ orderId: payment.orderId }));
-  if (!payment || !order || order.userId !== userId) throw new AppError('NOT_FOUND');
-  return { orderId: payment.orderId, orderStatus: order.status, paymentStatus: payment.status };
+  if (!payment || !order || !order.isOwnedBy(userId)) throw new AppError('NOT_FOUND');
+  return payment.toStatusDto(order);
 }
 
 /**
@@ -155,7 +155,7 @@ export async function simulateIpn({ txnRef, result }) {
   const ok = result === 'SUCCESS';
   const query = {
     vnp_TmnCode: env.VNP_TMN_CODE,
-    vnp_Amount: String(payment.amount * 100),
+    vnp_Amount: String(payment.toVnpAmount()),
     vnp_BankCode: payment.bankCode ?? 'NCB',
     vnp_TxnRef: txnRef,
     vnp_TransactionNo: String(Date.now()),
