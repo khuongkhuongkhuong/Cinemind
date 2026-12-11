@@ -83,8 +83,8 @@ export const findCode = async ({ userId, purpose }, db = prisma) => {
   return row && new EmailCode(row);
 };
 
-/** @internal @returns {Promise<EmailCode>} */
-export const insertCode = async (data, db = prisma) => new EmailCode(await db.emailCode.create({ data }));
+/** Ghi mã mới. UNIQUE(userId, purpose) trùng thì P2002 đi xuyên ra. @internal @returns {Promise<number>} số mã đã ghi */
+export const insertCode = async (data, db = prisma) => (await db.emailCode.createMany({ data: [data] })).count;
 
 /**
  * Thay mã NẾU chưa ai thay từ lúc đọc (so `sentAt`). @internal

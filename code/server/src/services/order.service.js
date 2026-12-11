@@ -410,7 +410,7 @@ export async function markPaid({ orderId, amount, now }, db) {
  * Đơn chờ hoàn tiền (BR-31): thanh toán đã thu nhưng ghế không còn / số tiền lệch. Gọi trong transaction của payment.
  * @param {string} orderId
  * @param {object} [db]
- * @returns {Promise<Order>} Order sau khi đổi
+ * @returns {Promise<number>} số đơn đã cập nhật
  */
 export const markRefundPending = (orderId, db) => setOrderStatus(orderId, 'REFUND_PENDING', db);
 
@@ -419,24 +419,6 @@ export const markRefundPending = (orderId, db) => setOrderStatus(orderId, 'REFUN
 // ---------------------------------------------------------------------------------------------
 
 const findByCode = (code) => findOrderByCode(normalizeTicketCode(code));
-
-/**
- * Vé này có vào rạp được không, và nếu không thì vì sao? (hàm thuần — một chỗ duy nhất quyết định luật check-in)
- * Thứ tự kiểm tra: chưa trả tiền -> đã dùng -> suất bị hủy -> ngoài khung giờ. Suất đọc ở `order.tickets[0].showtime`.
- * @param {{ status: string, checkedInAt: Date|null, tickets: Array<{ showtime: { startTime: Date, status: string } }> }} order
- * @param {Date} now
- * @returns {CheckInVerdict}
- */
-export function evaluateCheckIn(order, now) {
-  if (order.status !== 'PAID') return { canCheckIn: false, reason: 'NOT_PAID' };
-  if (order.checkedInAt) return { canCheckIn: false, reason: 'ALREADY_USED' };
-  const { showtime } = order.tickets[0];
-  if (showtime.status !== 'OPEN') return { canCheckIn: false, reason: 'SHOWTIME_CANCELLED' };
-  const delta = now.getTime() - showtime.startTime.getTime(); // âm = chưa tới giờ chiếu
-  if (delta < -WINDOW_MS) return { canCheckIn: false, reason: 'TOO_EARLY' };
-  if (delta > WINDOW_MS) return { canCheckIn: false, reason: 'TOO_LATE' };
-  return { canCheckIn: true };
-}
 
 /**
  * Tra cứu vé bằng mã (UC13) để nhân viên xem trước khi cho vào.
@@ -658,14 +640,18 @@ export const setOrderPromotion = (orderId, promotionId, db = prisma) => db.order
 /**
  * Đổi trạng thái đơn (không kiểm điều kiện: service đã quyết định trong transaction).
  * @internal
+ * @returns {Promise<number>} số đơn đã cập nhật
  */
-export const setOrderStatus = async (orderId, status, db = prisma) => toOrder(await db.order.update({ where: { id: orderId }, data: { status } }));
+export const setOrderStatus = async (orderId, status, db = prisma) =>
+  (await db.order.updateMany({ where: { id: orderId }, data: { status } })).count;
 
 /**
  * Ghi nhận đơn ĐÃ THANH TOÁN. Chỉ được gọi từ luồng xác nhận IPN.
  * @internal
+ * @returns {Promise<number>} số đơn đã cập nhật
  */
-export const markOrderPaid = async (orderId, paidAt, db = prisma) => toOrder(await db.order.update({ where: { id: orderId }, data: { status: 'PAID', paidAt } }));
+export const markOrderPaid = async (orderId, paidAt, db = prisma) =>
+  (await db.order.updateMany({ where: { id: orderId }, data: { status: 'PAID', paidAt } })).count;
 
 /**
  * Xóa mọi dòng combo của đơn (trước khi ghi lại cả danh sách).
@@ -683,7 +669,7 @@ export const insertOrderCombos = ({ orderId, items }, db = prisma) =>
 
 /**
  * Số đơn ĐÃ THANH TOÁN của một tài khoản đã dùng một mã khuyến mãi (REFUND_PENDING cũng tính: tiền đã thu), không tính đơn `exceptOrderId`
- * (chính đơn đang áp mã). `promotion.service.assertPromotionUsable` dùng con số này để áp luật "mỗi tài khoản dùng một lần" (BR-22).
+ * (chính đơn đang áp mã). `Promotion.assertUsable` (entities/promotion.entity.js) dùng con số này để áp luật "mỗi tài khoản dùng một lần" (BR-22).
  * @internal
  * @param {{ userId: string, promotionId: string, exceptOrderId?: string }} params
  * @returns {Promise<number>}

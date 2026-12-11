@@ -59,10 +59,10 @@ export const createUser = async (data, db = prisma) => toUser(await db.user.crea
  * Ghi mật khẩu đã băm mới. Gọi trong transaction của auth (đổi mật khẩu kèm thu hồi refresh token).
  * @param {{ userId: string, passwordHash: string }} params
  * @param {object} [db]
- * @returns {Promise<User>} User sau khi cập nhật
+ * @returns {Promise<number>} số người dùng đã cập nhật
  */
 export const setPassword = async ({ userId, passwordHash }, db = prisma) =>
-  toUser(await db.user.update({ where: { id: userId }, data: { passwordHash } }));
+  (await db.user.updateMany({ where: { id: userId }, data: { passwordHash } })).count;
 
 /**
  * Đánh dấu email đã xác minh (đã xác minh rồi thì giữ nguyên thời điểm cũ).

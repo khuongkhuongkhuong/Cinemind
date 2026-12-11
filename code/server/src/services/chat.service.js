@@ -288,9 +288,10 @@ export const insertSession = async (userId, db = prisma) => new ChatSession(awai
 /**
  * Ghi lại trạng thái phiên (việc chờ xác nhận, đơn đang giữ…) và thời điểm hoạt động.
  * @internal
+ * @returns {Promise<number>} số phiên đã cập nhật
  */
 export const updateSessionState = async ({ sessionId, state, lastActiveAt }, db = prisma) =>
-  new ChatSession(await db.chatSession.update({ where: { id: sessionId }, data: { state, ...(lastActiveAt && { lastActiveAt }) } }));
+  (await db.chatSession.updateMany({ where: { id: sessionId }, data: { state, ...(lastActiveAt && { lastActiveAt }) } })).count;
 
 /**
  * ⭐ "Nhận phần" việc chờ xác nhận bằng MỘT câu cập nhật có điều kiện: chỉ ghi khi `lastActiveAt` còn đúng giá trị đã đọc.
@@ -305,9 +306,10 @@ export const claimPendingAction = async ({ sessionId, expectedLastActiveAt, stat
 /**
  * Đóng phiên (CLOSED) và ghi state mới (đã gỡ việc chờ).
  * @internal
+ * @returns {Promise<number>} số phiên đã cập nhật
  */
 export const markSessionClosed = async ({ sessionId, state }, db = prisma) =>
-  new ChatSession(await db.chatSession.update({ where: { id: sessionId }, data: { status: 'CLOSED', state } }));
+  (await db.chatSession.updateMany({ where: { id: sessionId }, data: { status: 'CLOSED', state } })).count;
 
 /**
  * `take` tin MỚI NHẤT của phiên, theo thứ tự mới -> cũ (service đảo lại thành cũ -> mới).
@@ -334,8 +336,9 @@ export const insertMessages = (rows, db = prisma) => db.chatMessage.createMany({
 /**
  * Ghi một tin. @param {{ sessionId: string, role: string, content: string, createdAt: Date }} data
  * @internal
+ * @returns {Promise<number>} số tin đã ghi
  */
-export const insertMessage = async (data, db = prisma) => new ChatMessage(await db.chatMessage.create({ data }));
+export const insertMessage = async (data, db = prisma) => (await db.chatMessage.createMany({ data: [data] })).count;
 
 /**
  * Chỉ các tin KHÁCH nhìn thấy (USER và ASSISTANT; lượt gọi tool ẩn), cũ -> mới.
