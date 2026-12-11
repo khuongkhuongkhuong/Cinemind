@@ -8,7 +8,8 @@ import * as ticketService from './ticket.service.js';
 import * as pricingService from './pricing.service.js';
 import * as comboService from './combo.service.js';
 import * as userService from './user.service.js';
-import { assertPromotionUsable, calcDiscount, findPromotionByCode, recordUsage } from './promotion.service.js';
+import { findPromotionByCode, recordUsage } from './promotion.service.js';
+import { Order } from '../entities/index.js';
 
 // ---- Hằng dùng cho truy vấn (Order, OrderCombo) ----
 
@@ -21,7 +22,7 @@ export const SHOWTIME_SELECT = {
 
 /**
  * Hình dạng "đơn đầy đủ" mà các màn hình đọc (đơn, vé, soát vé, quản trị). Đây là CÁCH ĐỌC dữ liệu (một phần của truy vấn),
- * `toOrderDto` đổi nó sang `Order` DTO.
+ * `Order.toDto()` đổi nó sang `Order` DTO.
  * `Order` không còn `showtime` (docs/03 v1.3): suất nằm ở từng vé, mọi vé của một đơn cùng một suất.
  */
 export const ORDER_INCLUDE = {
@@ -38,41 +39,6 @@ const TX_OPTIONS = { maxWait: 10_000, timeout: 15_000 };
 
 // Tên công khai của `ORDER_INCLUDE`: `adminOrder.service` dùng chung cách đọc đơn đầy đủ.
 export const orderInclude = ORDER_INCLUDE;
-
-/**
- * Dòng Order của Prisma (kèm `tickets[].showtime`, xem `ORDER_INCLUDE`) -> cấu trúc `Order` dùng chung (04-api-contract mục 3.4).
- * @param {OrderWithDetail} o
- * @returns {OrderDto}
- */
-export function toOrderDto(o) {
-  const { showtime } = o.tickets[0]; // suất nằm ở vé; mọi vé của một đơn cùng một suất
-  return {
-    id: o.id,
-    code: o.code,
-    status: o.status,
-    expiresAt: o.expiresAt,
-    showtime: {
-      id: showtime.id,
-      startTime: showtime.startTime,
-      format: showtime.format,
-      audio: showtime.audio,
-      movie: showtime.movie,
-      cinema: { name: showtime.room.cinema.name },
-      room: { name: showtime.room.name },
-    },
-    seats: o.tickets.map((s) => ({ seatId: s.seatId, label: s.seatLabel, type: s.seatType, price: s.price })),
-    combos: o.combos.map((c) => ({
-      comboId: c.comboId, name: c.combo.name, quantity: c.quantity, unitPrice: c.unitPrice, subtotal: c.quantity * c.unitPrice,
-    })),
-    promotion: o.promotion ? { code: o.promotion.code, name: o.promotion.name, discount: o.discount } : null,
-    seatTotal: o.seatTotal,
-    comboTotal: o.comboTotal,
-    discount: o.discount,
-    total: o.total,
-    paidAt: o.paidAt,
-    checkedInAt: o.checkedInAt,
-  };
-}
 
 /**
  * Bước kiểm tra TRƯỚC transaction: các luật không cần khóa gì cả. Trả về ghế + giá đã tính.
@@ -160,7 +126,7 @@ export async function holdSeats({ userId, showtimeId, seatIds, source = 'WEB' })
 
   for (let attempt = 1; ; attempt++) {
     try {
-      return toOrderDto(await runHoldTransaction({ userId, source, ...request }));
+      return (await runHoldTransaction({ userId, source, ...request })).toDto();
     } catch (err) {
       if (err.code !== 'P2002') throw err; // lỗi khác (mất kết nối...) thì để errorHandler lo
       const conflicts = await findConflicts({ showtimeId, seatIds });
@@ -187,7 +153,7 @@ export async function getOrder({ userId, orderId }) {
   const order = await getOrderDetail(orderId);
   if (!order) throw new AppError('NOT_FOUND', { message: 'Không tìm thấy đơn hàng.' });
   if (order.userId !== userId) throw new AppError('FORBIDDEN');
-  return toOrderDto(order);
+  return order.toDto();
 }
 
 /**
@@ -274,7 +240,7 @@ const summarizeShowtime = (showtime) => ({
 export async function getMyOrderByCode({ userId, code }) {
   const order = await getOrderDetailByCode(code.toUpperCase());
   if (!order || order.userId !== userId) throw new AppError('NOT_FOUND', { message: 'Không tìm thấy vé.' });
-  return { ...toOrderDto(order), qrContent: order.status === 'PAID' ? `CINEMIND:${order.code}` : null };
+  return { ...order.toDto(), qrContent: order.status === 'PAID' ? `CINEMIND:${order.code}` : null };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -302,8 +268,8 @@ async function recalcOrder(tx, orderId) {
   if (order.promotion) {
     try {
       const usedByUser = await countPaidOrdersUsingPromotion({ userId: order.userId, promotionId: order.promotionId, exceptOrderId: orderId }, tx);
-      assertPromotionUsable({ promotion: order.promotion, subtotal, usedByUser });
-      discount = calcDiscount(order.promotion, subtotal);
+      order.promotion.assertUsable({ subtotal, usedByUser });
+      discount = order.promotion.calcDiscount(subtotal);
     } catch (err) {
       if (err.code !== 'PROMO_INVALID') throw err;
       promotionId = null; // gỡ mã
@@ -369,8 +335,9 @@ export async function applyPromotion({ userId, orderId, code }) {
     const order = await getOrderLines(orderId, tx);
     const subtotal = order.tickets.reduce((s, x) => s + x.price, 0) + order.combos.reduce((s, c) => s + c.quantity * c.unitPrice, 0);
     const promotion = await findPromotionByCode({ code, db: tx });
-    const usedByUser = promotion ? await countPaidOrdersUsingPromotion({ userId, promotionId: promotion.id, exceptOrderId: orderId }, tx) : 0;
-    assertPromotionUsable({ promotion, subtotal, usedByUser });
+    if (!promotion) throw new AppError('PROMO_INVALID', { details: { reason: 'NOT_FOUND' } });
+    const usedByUser = await countPaidOrdersUsingPromotion({ userId, promotionId: promotion.id, exceptOrderId: orderId }, tx);
+    promotion.assertUsable({ subtotal, usedByUser });
     await setOrderPromotion(orderId, promotion.id, tx);
   });
 }
@@ -388,8 +355,6 @@ export function removePromotion({ userId, orderId }) {
 // Dành cho payment.service: đọc / chuyển trạng thái đơn mà payment không được tự truy vấn bảng Order.
 // ---------------------------------------------------------------------------------------------
 
-const POINT_UNIT = 10_000; // BR-25 (Could): 1 điểm / 10.000đ thực trả
-
 /**
  * Đơn có thể thanh toán: đúng chủ, còn PENDING và còn hạn giữ ghế. Payment gọi trước khi tạo giao dịch.
  * @param {{ userId: string, orderId: string, now?: Date }} params
@@ -399,9 +364,7 @@ const POINT_UNIT = 10_000; // BR-25 (Could): 1 điểm / 10.000đ thực trả
 export async function getPayableOrder({ userId, orderId, now = new Date() }) {
   const order = await getOrderById(orderId);
   if (!order) throw new AppError('NOT_FOUND', { message: 'Không tìm thấy đơn hàng.' });
-  if (order.userId !== userId) throw new AppError('FORBIDDEN');
-  if (order.status !== 'PENDING') throw new AppError('ORDER_NOT_PENDING');
-  if (order.expiresAt <= now) throw new AppError('ORDER_EXPIRED');
+  order.assertPayableBy(userId, now); // FORBIDDEN | ORDER_NOT_PENDING | ORDER_EXPIRED
   return order;
 }
 
@@ -426,11 +389,11 @@ export async function markPaid({ orderId, amount, now }, db) {
   const order = await getOrderById(orderId, db);
   // Chỉ đơn PENDING/EXPIRED/CANCELLED mới đi tiếp. Đơn đã PAID/REFUND_*: giao dịch này là khoản thu thừa,
   // chỉ ghi nhận SUCCESS (đã làm ở payment), admin xử lý hoàn tiền thủ công.
-  if (!['PENDING', 'EXPIRED', 'CANCELLED'].includes(order.status)) return;
+  if (!order.canBeConfirmed()) return;
 
   // Số tiền đã thu phải KHỚP tổng đơn hiện tại. Khách tạo link thanh toán rồi đổi combo/mã giảm giá thì tổng đổi;
   // trả theo link cũ sẽ thu sai số tiền => KHÔNG ghi PAID. Ghi nhận khoản thu, nhả vé, chờ admin hoàn tiền.
-  if (order.total !== amount) {
+  if (!order.isAmountMatched(amount)) {
     await ticketService.releaseTicketsOfOrders([orderId], db);
     await setOrderStatus(orderId, 'REFUND_PENDING', db);
     return;
@@ -439,7 +402,7 @@ export async function markPaid({ orderId, amount, now }, db) {
   await ticketService.sellTicketsOfOrder({ orderId, now }, db); // vé -> SOLD (P2002 đi xuyên ra ngoài)
   await markOrderPaid(orderId, now, db);
   if (order.promotionId) await recordUsage(order.promotionId, db); // BR-24
-  const points = Math.floor(order.total / POINT_UNIT); // BR-25
+  const points = order.calcPoints(); // BR-25
   if (points > 0) await userService.addPoints({ userId: order.userId, points }, db);
 }
 
@@ -454,8 +417,6 @@ export const markRefundPending = (orderId, db) => setOrderStatus(orderId, 'REFUN
 // ---------------------------------------------------------------------------------------------
 // Soát vé (UC13, UC14) — thao tác của nhân viên trên Order đã thanh toán (chuyển từ ticket.service cũ).
 // ---------------------------------------------------------------------------------------------
-
-const WINDOW_MS = 30 * 60_000; // BR-34: từ 30 phút trước đến 30 phút sau giờ bắt đầu
 
 const findByCode = (code) => findOrderByCode(normalizeTicketCode(code));
 
@@ -486,7 +447,7 @@ export function evaluateCheckIn(order, now) {
 export async function lookupForCheckIn({ code, now = new Date() }) {
   const order = await findByCode(code);
   if (!order) throw new AppError('NOT_FOUND', { message: 'Không tìm thấy vé.' });
-  return { order: toOrderDto(order), ...evaluateCheckIn(order, now) };
+  return { order: order.toDto(), ...order.evaluateCheckIn(now) };
 }
 
 /**
@@ -501,7 +462,7 @@ export async function checkIn({ code, staffId, now = new Date() }) {
   const order = await findByCode(code);
   if (!order) throw new AppError('NOT_FOUND', { message: 'Không tìm thấy vé.' });
 
-  const verdict = evaluateCheckIn(order, now);
+  const verdict = order.evaluateCheckIn(now);
   if (!verdict.canCheckIn) throw checkInError(verdict.reason, order);
 
   const count = await checkInIfNotUsed({ orderId: order.id, staffId, now });
@@ -509,7 +470,7 @@ export async function checkIn({ code, staffId, now = new Date() }) {
     // Có người vừa quét trước ta: đọc lại để báo họ quét lúc nào.
     throw checkInError('ALREADY_USED', await getOrderById(order.id));
   }
-  return toOrderDto(await getOrderDetail(order.id));
+  return (await getOrderDetail(order.id)).toDto();
 }
 
 function checkInError(reason, order) {
@@ -537,25 +498,28 @@ function vnTime(date) {
 // Tham số cuối `db = prisma`: truyền `tx` khi chạy trong transaction. Lỗi CSDL (vd P2002) đi xuyên ra cho hàm nghiệp vụ xử lý.
 // =============================================================================================
 
+/** Tạo thực thể Order từ dòng Prisma (giữ nguyên `null`). */
+const toOrder = (row) => (row ? new Order(row) : row);
+
 /**
  * Tìm đơn theo MÃ (đã chuẩn hóa) kèm dữ liệu cho soát vé (gồm trạng thái suất).
  * @internal
  * @param {string} code mã đơn / vé, đã qua normalizeTicketCode
  * @returns {Promise<OrderWithDetail|null>}
  */
-export const findOrderByCode = (code, db = prisma) => db.order.findUnique({ where: { code }, include: ORDER_INCLUDE });
+export const findOrderByCode = async (code, db = prisma) => toOrder(await db.order.findUnique({ where: { code }, include: ORDER_INCLUDE }));
 
 /**
  * Đơn thô (không kèm quan hệ). @returns {Promise<Order|null>}
  * @internal
  */
-export const getOrderById = (orderId, db = prisma) => db.order.findUnique({ where: { id: orderId } });
+export const getOrderById = async (orderId, db = prisma) => toOrder(await db.order.findUnique({ where: { id: orderId } }));
 
 /**
  * Đơn đầy đủ theo `ORDER_INCLUDE`. @returns {Promise<OrderWithDetail|null>}
  * @internal
  */
-export const getOrderDetail = (orderId, db = prisma) => db.order.findUnique({ where: { id: orderId }, include: ORDER_INCLUDE });
+export const getOrderDetail = async (orderId, db = prisma) => toOrder(await db.order.findUnique({ where: { id: orderId }, include: ORDER_INCLUDE }));
 
 /**
  * ⭐ Đánh dấu đơn ĐÃ VÀO RẠP — MỘT câu cập nhật có điều kiện (`status = PAID` và `checkedInAt IS NULL`): hai nhân viên quét
@@ -590,7 +554,7 @@ export const markOrdersCancelled = (orderIds, db = prisma) =>
  * @param {{ code: string, userId: string, source: string, expiresAt: Date, seatTotal: number, total: number }} data
  * @returns {Promise<Order>} Order vừa tạo
  */
-export const insertOrder = (data, db = prisma) => db.order.create({ data });
+export const insertOrder = async (data, db = prisma) => toOrder(await db.order.create({ data }));
 
 /**
  * Chỉ chủ đơn. @returns {Promise<{ userId: string }|null>}
@@ -608,7 +572,7 @@ export const findOrderStatus = (orderId, db = prisma) => db.order.findUnique({ w
  * Đơn đầy đủ theo MÃ (cho "vé của tôi"). @returns {Promise<OrderWithDetail|null>}
  * @internal
  */
-export const getOrderDetailByCode = (code, db = prisma) => db.order.findUnique({ where: { code }, include: ORDER_INCLUDE });
+export const getOrderDetailByCode = async (code, db = prisma) => toOrder(await db.order.findUnique({ where: { code }, include: ORDER_INCLUDE }));
 
 /**
  * ⭐ Hủy đơn NẾU còn PENDING và còn hạn — MỘT câu cập nhật có điều kiện: nếu IPN vừa chuyển đơn sang PAID cùng lúc thì
@@ -669,8 +633,8 @@ export const findOrdersOfUser = ({ userId, status }, { skip, take }, db = prisma
  * Đơn kèm dòng vé, combo và khuyến mãi — để TÍNH LẠI tiền (recalcOrder). @returns {Promise<object|null>}
  * @internal
  */
-export const getOrderForRecalc = (orderId, db = prisma) =>
-  db.order.findUnique({ where: { id: orderId }, include: { tickets: true, combos: true, promotion: true } });
+export const getOrderForRecalc = async (orderId, db = prisma) =>
+  toOrder(await db.order.findUnique({ where: { id: orderId }, include: { tickets: true, combos: true, promotion: true } }));
 
 /**
  * Đơn kèm dòng vé và combo (để tính tạm tính khi áp mã). @returns {Promise<object|null>}
@@ -695,13 +659,13 @@ export const setOrderPromotion = (orderId, promotionId, db = prisma) => db.order
  * Đổi trạng thái đơn (không kiểm điều kiện: service đã quyết định trong transaction).
  * @internal
  */
-export const setOrderStatus = (orderId, status, db = prisma) => db.order.update({ where: { id: orderId }, data: { status } });
+export const setOrderStatus = async (orderId, status, db = prisma) => toOrder(await db.order.update({ where: { id: orderId }, data: { status } }));
 
 /**
  * Ghi nhận đơn ĐÃ THANH TOÁN. Chỉ được gọi từ luồng xác nhận IPN.
  * @internal
  */
-export const markOrderPaid = (orderId, paidAt, db = prisma) => db.order.update({ where: { id: orderId }, data: { status: 'PAID', paidAt } });
+export const markOrderPaid = async (orderId, paidAt, db = prisma) => toOrder(await db.order.update({ where: { id: orderId }, data: { status: 'PAID', paidAt } }));
 
 /**
  * Xóa mọi dòng combo của đơn (trước khi ghi lại cả danh sách).

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 
 process.env.NODE_ENV = 'test';
 const { prisma } = await import('../src/config/prisma.js');
-const { findPromotionByCode, assertPromotionUsable } = await import('../src/services/promotion.service.js');
+const { findPromotionByCode } = await import('../src/services/promotion.service.js');
 const { default: app } = await import('../src/app.js');
 const { createRoleUsers } = await import('./helpers/role-users.js');
 const { createOrder } = await import('./helpers/orders.js');
@@ -182,15 +182,15 @@ test('⭐ mã do admin tạo dùng được ở luồng đặt vé (tra không p
   const p = (await call('POST', '/admin/promotions', promoBody({ code: `T${RUN}C`, minOrderValue: 100_000 }))).json.data;
   const found = await findPromotionByCode({ code: `  t${RUN}c ` });
   assert.equal(found.id, p.id);
-  // assertPromotionUsable là hàm thuần (không đụng DB): số lượt tài khoản đã dùng mã do order.service đếm rồi truyền vào
+  // Promotion.assertUsable là hàm thuần (không đụng DB): số lượt tài khoản đã dùng mã do order.service đếm rồi truyền vào
   const errorOf = (fn) => { try { fn(); return null; } catch (e) { return e; } };
-  assertPromotionUsable({ promotion: found, subtotal: 150_000, usedByUser: 0 }); // hợp lệ
-  const small = errorOf(() => assertPromotionUsable({ promotion: found, subtotal: 50_000, usedByUser: 0 }));
+  found.assertUsable({ subtotal: 150_000, usedByUser: 0 }); // hợp lệ
+  const small = errorOf(() => found.assertUsable({ subtotal: 50_000, usedByUser: 0 }));
   assert.equal(small.details.reason, 'MIN_ORDER_NOT_MET');
 
   await call('PUT', `/admin/promotions/${p.id}`, { isActive: false });
   const promotion = await findPromotionByCode({ code: `T${RUN}C` });
-  const off = errorOf(() => assertPromotionUsable({ promotion, subtotal: 150_000, usedByUser: 0 }));
+  const off = errorOf(() => promotion.assertUsable({ subtotal: 150_000, usedByUser: 0 }));
   assert.equal(off.details.reason, 'NOT_FOUND');
 });
 

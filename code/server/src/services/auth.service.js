@@ -11,16 +11,6 @@ import { sendMail } from '../lib/mailer.js';
 // Hash giả để so sánh khi email không tồn tại -> thời gian phản hồi giống nhau, không lộ email nào đã đăng ký.
 const DUMMY_HASH = await hashPassword('mat-khau-gia-khong-ai-dung');
 
-/**
- * Chỉ trả các trường an toàn — tuyệt đối không có passwordHash.
- * @param {User} u
- * @returns {PublicUser}
- */
-const toPublicUser = (u) => ({
-  id: u.id, email: u.email, fullName: u.fullName, phone: u.phone, role: u.role, points: u.points,
-  emailVerified: Boolean(u.emailVerifiedAt),
-});
-
 const MAILS = {
   VERIFY_EMAIL: { subject: 'Mã xác minh email Cinemind', intro: 'Mã xác minh email của bạn là' },
   RESET_PASSWORD: { subject: 'Mã đặt lại mật khẩu Cinemind', intro: 'Mã đặt lại mật khẩu của bạn là' },
@@ -61,7 +51,7 @@ export async function register({ email, password, fullName, phone }) {
     const user = await userService.createUser({ email, passwordHash, fullName, phone: phone ?? null, emailVerifiedAt: null }); // BR-40
     const issued = await emailCodeService.issueCode({ userId: user.id, purpose: 'VERIFY_EMAIL' });
     if (issued.issued) deliverCode({ email: user.email, purpose: 'VERIFY_EMAIL', code: issued.code }); // không chờ: gửi thư chậm không làm đăng ký chậm
-    return { user: toPublicUser(user), ...(await issueTokens(user)) };
+    return { user: user.toPublicUser(), ...(await issueTokens(user)) };
   } catch (err) {
     if (err.code === 'P2002') throw new AppError('EMAIL_EXISTS');
     throw err;
@@ -79,8 +69,8 @@ export async function login({ email, password }) {
   const passwordOk = await verifyPassword(password, user?.passwordHash ?? DUMMY_HASH);
   // Sai email và sai mật khẩu trả CÙNG một lỗi để kẻ tấn công không dò được email nào tồn tại.
   if (!user || !passwordOk) throw new AppError('INVALID_CREDENTIALS');
-  if (!user.isActive) throw new AppError('ACCOUNT_DISABLED'); // chỉ báo sau khi đã đúng mật khẩu
-  return { user: toPublicUser(user), ...(await issueTokens(user)) };
+  if (!user.canLogin()) throw new AppError('ACCOUNT_DISABLED'); // chỉ báo sau khi đã đúng mật khẩu
+  return { user: user.toPublicUser(), ...(await issueTokens(user)) };
 }
 
 /**
@@ -101,7 +91,7 @@ export async function refresh({ refreshToken }) {
 
   const record = await findToken(tokenHash);
   const user = await userService.getUserById(record.userId);
-  if (!user.isActive) throw new AppError('ACCOUNT_DISABLED');
+  if (!user.canLogin()) throw new AppError('ACCOUNT_DISABLED');
   return issueTokens(user);
 }
 
@@ -122,7 +112,7 @@ export async function logout({ refreshToken }) {
  * @throws {AppError} UNAUTHORIZED | ACCOUNT_DISABLED
  */
 export async function getMe({ userId }) {
-  return toPublicUser(await loadActiveUser(userId));
+  return (await loadActiveUser(userId)).toPublicUser();
 }
 
 /**
@@ -133,14 +123,14 @@ export async function getMe({ userId }) {
  */
 export async function verifyEmail({ userId, code }) {
   const user = await loadActiveUser(userId);
-  if (user.emailVerifiedAt) return toPublicUser(user);
+  if (user.isEmailVerified()) return user.toPublicUser();
   const result = await emailCodeService.consumeCode({ userId, purpose: 'VERIFY_EMAIL', code });
   if (!result.ok) {
     const message = result.attemptsLeft > 0 ? `Mã không đúng. Bạn còn ${result.attemptsLeft} lần nhập.` : 'Mã đã hết hạn hoặc nhập sai quá nhiều lần. Hãy bấm "Gửi lại mã".';
     throw new AppError('CODE_INVALID', { message, details: { attemptsLeft: result.attemptsLeft } });
   }
   await userService.markEmailVerified({ userId });
-  return toPublicUser(await loadActiveUser(userId));
+  return (await loadActiveUser(userId)).toPublicUser();
 }
 
 /**
@@ -151,7 +141,7 @@ export async function verifyEmail({ userId, code }) {
  */
 export async function resendVerificationCode({ userId }) {
   const user = await loadActiveUser(userId);
-  if (user.emailVerifiedAt) return { alreadyVerified: true };
+  if (user.isEmailVerified()) return { alreadyVerified: true };
   const issued = await emailCodeService.issueCode({ userId, purpose: 'VERIFY_EMAIL' });
   if (!issued.issued) {
     throw new AppError('RATE_LIMITED', { message: `Vui lòng đợi ${issued.retryAfterSec} giây rồi xin mã mới.`, details: { retryAfterSec: issued.retryAfterSec } });
@@ -169,7 +159,7 @@ export async function resendVerificationCode({ userId }) {
 export function requestPasswordReset({ email }) {
   const done = (async () => {
     const user = await userService.findUserByEmail(email);
-    if (!user || !user.isActive) return;
+    if (!user?.canLogin()) return;
     const issued = await emailCodeService.issueCode({ userId: user.id, purpose: 'RESET_PASSWORD' });
     if (issued.issued) await deliverCode({ email: user.email, purpose: 'RESET_PASSWORD', code: issued.code });
   })().catch((err) => console.error('[auth] không xử lý được yêu cầu quên mật khẩu:', err.message));
@@ -186,7 +176,7 @@ export function requestPasswordReset({ email }) {
 export async function resetPassword({ email, code, newPassword }) {
   const invalid = () => new AppError('CODE_INVALID', { message: 'Mã không đúng hoặc đã hết hạn. Hãy kiểm tra lại hoặc xin mã mới.' });
   const user = await userService.findUserByEmail(email);
-  if (!user || !user.isActive) throw invalid();
+  if (!user?.canLogin()) throw invalid();
   const result = await emailCodeService.consumeCode({ userId: user.id, purpose: 'RESET_PASSWORD', code });
   if (!result.ok) throw invalid();
   const passwordHash = await hashPassword(newPassword);
@@ -202,7 +192,7 @@ export async function resetPassword({ email, code, newPassword }) {
 async function loadActiveUser(userId) {
   const user = await userService.getUserById(userId);
   if (!user) throw new AppError('UNAUTHORIZED');
-  if (!user.isActive) throw new AppError('ACCOUNT_DISABLED');
+  if (!user.canLogin()) throw new AppError('ACCOUNT_DISABLED');
   return user;
 }
 

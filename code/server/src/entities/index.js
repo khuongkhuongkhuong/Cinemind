@@ -6,3 +6,7 @@ export { Seat } from './seat.entity.js';
 export { Ticket } from './ticket.entity.js';
 export { SeatTypeSurcharge } from './seatTypeSurcharge.entity.js';
 export { PriceRule } from './priceRule.entity.js';
+export { Order } from './order.entity.js';
+export { Payment } from './payment.entity.js';
+export { Promotion } from './promotion.entity.js';
+export { User } from './user.entity.js';

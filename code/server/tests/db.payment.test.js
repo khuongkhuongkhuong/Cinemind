@@ -125,7 +125,8 @@ test('⭐ recordUsage / addPoints: cộng NGUYÊN TỬ — 10 lần song song c�
   const promo = await prisma.promotion.create({
     data: { code: `TDP${RUN}`, name: 'Test', discountType: 'FIXED', discountValue: 1000, startAt: new Date(Date.now() - DAY), endAt: new Date(Date.now() + DAY) },
   });
-  await Promise.all(Array.from({ length: 10 }, () => promotionSvc.recordUsage(promo.id)));
+  const counts = await Promise.all(Array.from({ length: 10 }, () => promotionSvc.recordUsage(promo.id)));
+  assert.deepEqual(counts, Array(10).fill(1)); // trả số dòng đã cập nhật
   assert.equal((await prisma.promotion.findUnique({ where: { id: promo.id } })).usedCount, 10);
 
   await Promise.all(Array.from({ length: 10 }, () => userSvc.addPoints({ userId: user.id, points: 3 })));

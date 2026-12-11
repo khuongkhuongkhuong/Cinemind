@@ -7,7 +7,8 @@ process.env.NODE_ENV = 'test';
 const { prisma } = await import('../src/config/prisma.js');
 const { env } = await import('../src/config/env.js');
 const { holdSeats, setCombos, applyPromotion, removePromotion, cancelOrder } = await import('../src/services/order.service.js');
-const { calcDiscount } = await import('../src/services/promotion.service.js');
+const { Promotion } = await import('../src/entities/index.js');
+const calcDiscount = (promotion, subtotal) => new Promotion(promotion).calcDiscount(subtotal); // hàm thuần của thực thể
 const { createPayment, confirmPayment } = await import('../src/services/payment.service.js');
 const { sign } = await import('../src/lib/vnpay.js');
 const { default: app } = await import('../src/app.js');

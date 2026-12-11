@@ -1,4 +1,5 @@
 import { prisma, runInTransaction } from '../config/prisma.js';
+import { Payment } from '../entities/index.js';
 import { env } from '../config/env.js';
 import { AppError } from '../utils/AppError.js';
 import { buildPaymentUrl, formatVnpDate, sign, verifySignature } from '../lib/vnpay.js';
@@ -76,10 +77,10 @@ export async function confirmPayment({ query }) {
   // 2. Giao dịch phải tồn tại và số tiền phải khớp CHÍNH XÁC với số server đã ghi (không tin con số nào từ ngoài).
   const payment = await findPaymentByTxnRef(query.vnp_TxnRef ?? '');
   if (!payment || query.vnp_TmnCode !== env.VNP_TMN_CODE) return RSP.notFound;
-  if (Number(query.vnp_Amount) !== payment.amount * 100) return RSP.badAmount;
+  if (!payment.matchesVnpAmount(query.vnp_Amount)) return RSP.badAmount;
 
   // 3. Đã xử lý rồi (VNPay gọi lặp) -> báo "đã xác nhận", không làm gì thêm.
-  if (payment.status !== 'PENDING') return RSP.already;
+  if (!payment.isPending()) return RSP.already;
 
   const rawData = query;
   const succeeded = query.vnp_ResponseCode === '00' && query.vnp_TransactionStatus === '00'; // phải cả hai là 00
@@ -182,13 +183,17 @@ export const countPaymentsOfOrder = (orderId, db = prisma) => db.payment.count({
  * @internal
  * @param {{ orderId: string, txnRef: string, amount: number, bankCode: string|null }} data
  */
-export const insertPayment = ({ orderId, txnRef, amount, bankCode }, db = prisma) => db.payment.create({ data: { orderId, txnRef, amount, bankCode } });
+export const insertPayment = async ({ orderId, txnRef, amount, bankCode }, db = prisma) =>
+  new Payment(await db.payment.create({ data: { orderId, txnRef, amount, bankCode } }));
 
 /**
  * @returns {Promise<Payment|null>} Payment theo mã giao dịch của VNPay (`vnp_TxnRef`)
  * @internal
  */
-export const findPaymentByTxnRef = (txnRef, db = prisma) => db.payment.findUnique({ where: { txnRef } });
+export const findPaymentByTxnRef = async (txnRef, db = prisma) => {
+  const row = await db.payment.findUnique({ where: { txnRef } });
+  return row && new Payment(row);
+};
 
 /**
  * ⭐ Ghi nhận THẤT BẠI NẾU giao dịch còn PENDING — một câu cập nhật có điều kiện.
