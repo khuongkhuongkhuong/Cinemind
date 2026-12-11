@@ -139,10 +139,10 @@ export const findTakenTickets = async ({ showtimeId, seatIds, now }, db = prisma
  * TUYỆT ĐỐI không dùng skipDuplicates.
  * @internal
  * @param {Array<{ orderId: string, showtimeId: string, seatId: string, seatLabel: string, seatType: string, price: number }>} rows
- * @returns {Promise<{ count: number }>}
+ * @returns {Promise<number>} số vé đã chèn
  */
-export const insertTickets = (rows, db = prisma) =>
-  db.ticket.createMany({ data: rows.map((r) => ({ ...r, status: 'HELD', occupiedSeatId: r.seatId })) });
+export const insertTickets = async (rows, db = prisma) =>
+  (await db.ticket.createMany({ data: rows.map((r) => ({ ...r, status: 'HELD', occupiedSeatId: r.seatId })) })).count;
 
 /**
  * ⭐ Dọn lười: nhả vé HELD của ĐƠN ĐÃ QUÁ HẠN trên đúng các ghế đang xin, để insertTickets không vướng UNIQUE.

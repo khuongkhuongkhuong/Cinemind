@@ -232,10 +232,11 @@ export async function changePassword({ userId, currentPassword, newPassword }) {
 
 /**
  * Lưu refresh token (chỉ bản BĂM, không bao giờ lưu token gốc).
+ * @returns {Promise<number>} số dòng đã ghi
  * @internal
  */
-export const insertRefreshToken = ({ userId, tokenHash, expiresAt }, db = prisma) =>
-  db.refreshToken.create({ data: { userId, tokenHash, expiresAt } });
+export const insertRefreshToken = async ({ userId, tokenHash, expiresAt }, db = prisma) =>
+  (await db.refreshToken.createMany({ data: [{ userId, tokenHash, expiresAt }] })).count;
 
 /**
  * ⭐ Thu hồi token NẾU còn hiệu lực (chưa thu hồi, chưa hết hạn) trong MỘT câu cập nhật có điều kiện:

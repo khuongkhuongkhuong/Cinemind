@@ -310,7 +310,7 @@ export {};
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Suất chiếu cho trang quản trị (`showtime.toAdminShowtime`, từ `ADMIN_SELECT`).
+ * Suất chiếu cho trang quản trị (`Showtime.toAdminDto()`, từ `ADMIN_SELECT`).
  * @typedef {object} AdminShowtime
  * @property {string} id
  * @property {Date} startTime

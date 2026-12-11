@@ -64,7 +64,7 @@ test('⭐ insertTickets: chèn TẤT CẢ trong một câu, trạng thái HELD, 
   const a = await mkOrder(user);
   const b = await mkOrder(other);
   const res = await ticketSvc.insertTickets([row(a.id, showtime, 'A2')]);
-  assert.equal(res.count, 1);
+  assert.equal(res, 1);
   const [t] = await ticketsOf(a.id);
   assert.deepEqual([t.status, t.occupiedSeatId, t.showtimeId], ['HELD', seatId('A2'), showtime.id]);
 

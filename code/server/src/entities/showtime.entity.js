@@ -42,4 +42,17 @@ export class Showtime {
   overlaps(other) {
     return this.startTime < other.endTime && this.endTime > other.startTime;
   }
+
+  /**
+   * Dạng trả cho trang quản trị (API giữ nguyên từng trường). Cần suất được truy vấn kèm `movie` và `room.cinema`
+   * (`ADMIN_SELECT`).
+   * @returns {import('../types.js').AdminShowtime}
+   */
+  toAdminDto() {
+    return {
+      id: this.id, startTime: this.startTime, endTime: this.endTime, format: this.format, audio: this.audio,
+      basePrice: this.basePrice, status: this.status, movie: this.movie,
+      cinema: this.room.cinema, room: { id: this.room.id, name: this.room.name },
+    };
+  }
 }

@@ -68,9 +68,10 @@ export const setPassword = async ({ userId, passwordHash }, db = prisma) =>
  * Đánh dấu email đã xác minh (đã xác minh rồi thì giữ nguyên thời điểm cũ).
  * @param {{ userId: string, now?: Date }} params
  * @param {object} [db]
+ * @returns {Promise<number>} số người dùng đã cập nhật (0 nếu đã xác minh từ trước)
  */
-export const markEmailVerified = ({ userId, now = new Date() }, db = prisma) =>
-  db.user.updateMany({ where: { id: userId, emailVerifiedAt: null }, data: { emailVerifiedAt: now } });
+export const markEmailVerified = async ({ userId, now = new Date() }, db = prisma) =>
+  (await db.user.updateMany({ where: { id: userId, emailVerifiedAt: null }, data: { emailVerifiedAt: now } })).count;
 
 /**
  * Chặn thao tác đặt vé khi chưa xác minh email (BR-40). order.service và kênh trợ lý AI gọi.

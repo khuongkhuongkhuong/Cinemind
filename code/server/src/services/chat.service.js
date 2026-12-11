@@ -329,9 +329,10 @@ export const getLastMessage = async (sessionId, db = prisma) => {
 
 /**
  * Ghi nhiều tin trong MỘT câu lệnh (tin của khách, các lượt gọi tool, câu trả lời).
+ * @returns {Promise<number>} số tin đã ghi
  * @internal
  */
-export const insertMessages = (rows, db = prisma) => db.chatMessage.createMany({ data: rows });
+export const insertMessages = async (rows, db = prisma) => (await db.chatMessage.createMany({ data: rows })).count;
 
 /**
  * Ghi một tin. @param {{ sessionId: string, role: string, content: string, createdAt: Date }} data

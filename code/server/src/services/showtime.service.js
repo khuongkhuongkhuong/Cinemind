@@ -120,12 +120,6 @@ export async function getOpenShowtime({ showtimeId, now = new Date() }) {
 // QUẢN TRỊ SUẤT CHIẾU (ADMIN) — tạo / sửa / hủy suất, chặn trùng giờ trong cùng phòng.
 // =============================================================================================
 
-const toAdminShowtime = (s) => ({
-  id: s.id, startTime: s.startTime, endTime: s.endTime, format: s.format, audio: s.audio,
-  basePrice: s.basePrice, status: s.status, movie: s.movie,
-  cinema: s.room.cinema, room: { id: s.room.id, name: s.room.name },
-});
-
 /**
  * Có suất khác (chưa hủy) trong CÙNG PHÒNG bị chồng lấn thời gian không? Hai khoảng [s1,e1) và [s2,e2) chồng nhau
  * khi s1 < e2 VÀ e1 > s2. Hai suất nối đuôi nhau (suất sau bắt đầu đúng lúc suất trước kết thúc) KHÔNG tính là trùng.
@@ -164,7 +158,7 @@ export async function listAdminShowtimes({ cinemaId, roomId, date, page, pageSiz
   const booked = rows.length
     ? await ticketService.countTakenSeatsByShowtime({ showtimeIds: rows.map((s) => s.id), now: new Date() })
     : new Map();
-  return { items: rows.map((s) => ({ ...toAdminShowtime(s), bookedSeats: booked.get(s.id) ?? 0 })), meta: buildMeta({ page, pageSize }, total) };
+  return { items: rows.map((s) => ({ ...s.toAdminDto(), bookedSeats: booked.get(s.id) ?? 0 })), meta: buildMeta({ page, pageSize }, total) };
 }
 
 /**
@@ -190,7 +184,7 @@ export async function createShowtime({ movieId, roomId, startTime, format, audio
     if (conflict) throw overlapError(conflict);
     return insertShowtime({ movieId, roomId, startTime, endTime, format, audio, basePrice: price }, tx);
   });
-  return toAdminShowtime(created);
+  return created.toAdminDto();
 }
 
 export const BULK_LIMIT = 200; // số suất tối đa của một lần tạo hàng loạt
@@ -298,7 +292,7 @@ export async function updateShowtime({ showtimeId, ...changes }) {
     if (conflict) throw overlapError(conflict);
     return updateShowtimeById(showtimeId, { ...next, endTime, basePrice }, tx);
   });
-  return toAdminShowtime(updated);
+  return updated.toAdminDto();
 }
 
 /**
@@ -318,7 +312,7 @@ export async function cancelShowtime({ showtimeId }) {
     }
     return updateShowtimeById(showtimeId, { status: 'CANCELLED' }, tx);
   });
-  return toAdminShowtime(updated);
+  return updated.toAdminDto();
 }
 
 /**
@@ -561,7 +555,7 @@ export const findOverlapInRoom = async ({ roomId, startTime, endTime, excludeId 
   }));
 
 /**
- * Thêm suất. @returns {Promise<object>} theo `ADMIN_SELECT` (xem `AdminShowtime`, trước khi `toAdminShowtime` đổi dạng)
+ * Thêm suất. @returns {Promise<object>} theo `ADMIN_SELECT` (xem `AdminShowtime`; `Showtime.toAdminDto()` đổi dạng)
  * @internal
  */
 export const insertShowtime = async ({ movieId, roomId, startTime, endTime, format, audio, basePrice }, db = prisma) =>
