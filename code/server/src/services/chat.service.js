@@ -7,6 +7,7 @@ import { runAgentTurn } from '../ai/agent.js';
 import { getTool } from '../ai/tools.js';
 import { buildSystemPrompt } from '../ai/prompt.js';
 import { getOrder } from './order.service.js';
+import { ChatSession, ChatMessage } from '../entities/index.js';
 
 /**
  * Trợ lý AI đặt vé — phần lưu trữ và điều phối (docs/07). Đây là chỗ DUY NHẤT đụng ChatSession / ChatMessage;
@@ -70,25 +71,20 @@ export function resetChatRateLimits() {
 // ------------------------------------------------------------------ tiện ích ------------------------------------------------------------------
 
 const fieldError = (field, message) => new AppError('VALIDATION_ERROR', { details: { fields: { [field]: message } } });
-const readState = (session) => (session.state && typeof session.state === 'object' ? session.state : {});
 const publicPending = (p) => (p ? { actionId: p.actionId, tool: p.tool, summary: p.summary, expiresAt: p.expiresAt } : null);
 
 /** Phiên của CHÍNH người dùng. @throws {AppError} NOT_FOUND (không có / đã đóng) | FORBIDDEN (của người khác) */
 async function loadOwnedSession({ sessionId, userId }) {
   const session = await getSessionById(sessionId);
   if (!session) throw new AppError('NOT_FOUND', { message: 'Không tìm thấy phiên trò chuyện.' });
-  if (session.userId !== userId) throw new AppError('FORBIDDEN');
-  if (session.status !== 'ACTIVE') throw new AppError('NOT_FOUND', { message: 'Phiên trò chuyện này đã đóng.' });
+  if (!session.isOwnedBy(userId)) throw new AppError('FORBIDDEN');
+  if (!session.isActive()) throw new AppError('NOT_FOUND', { message: 'Phiên trò chuyện này đã đóng.' });
   return session;
 }
 
 /** Hàng ChatMessage -> tin theo giao diện LLM (xem ai/llm/index.js). */
 function toLlmMessages(rows) {
-  const messages = rows.map((r) => {
-    if (r.role === 'USER') return { role: 'user', content: r.content };
-    if (r.role === 'ASSISTANT') return { role: 'assistant', content: r.content, ...(r.toolInput?.calls && { toolCalls: r.toolInput.calls }) };
-    return { role: 'tool', toolCallId: r.toolInput?.callId, name: r.toolName, content: r.content };
-  });
+  const messages = rows.map((r) => r.toLlmMessage());
   // Cắt theo số lượng có thể làm "mồ côi" một kết quả tool (mất lời gọi đi kèm) — LLM sẽ từ chối. Bỏ đến tin khách đầu tiên.
   const firstUser = messages.findIndex((m) => m.role === 'user');
   return firstUser < 0 ? [] : messages.slice(firstUser);
@@ -144,7 +140,7 @@ export async function chat({ userId, sessionId, text, now = new Date() }) {
   const llm = getLlm(); // AI_UNAVAILABLE nếu chưa cấu hình
 
   const session = sessionId ? await loadOwnedSession({ sessionId, userId }) : null;
-  const state = session ? readState(session) : {};
+  const state = session ? session.getState() : {};
   const rows = session
     ? (await getRecentMessages({ sessionId: session.id, take: HISTORY_LIMIT - 1 })).reverse()
     : [];
@@ -202,10 +198,10 @@ function explainFailure(err) {
 export async function confirm({ userId, sessionId, actionId, approve, now = new Date() }) {
   if (typeof approve !== 'boolean') throw fieldError('approve', 'approve phải là true hoặc false.');
   const session = await loadOwnedSession({ sessionId, userId });
-  const state = readState(session);
-  const pending = state.pendingAction;
+  const state = session.getState();
+  const pending = session.getPendingAction({ actionId: actionId ?? null }); // thiếu actionId thì không khớp việc nào
   const noPending = () => new AppError('NOT_FOUND', { message: 'Không có thao tác nào đang chờ xác nhận (có thể đã hết hạn hoặc đã được xử lý).' });
-  if (!pending || pending.actionId !== actionId) throw noPending();
+  if (!pending) throw noPending();
 
   // Nhận phần: chỉ MỘT request cập nhật được (điều kiện lastActiveAt còn nguyên giá trị đã đọc).
   const claimed = await claimPendingAction({
@@ -248,12 +244,12 @@ export async function confirm({ userId, sessionId, actionId, approve, now = new 
 export async function getSession({ userId, sessionId, now = new Date() }) {
   const session = await loadOwnedSession({ sessionId, userId });
   const rows = await listVisibleMessages(sessionId);
-  const pending = readState(session).pendingAction;
+  const pending = session.getPendingAction({ now });
   return {
     sessionId: session.id,
     status: session.status,
     messages: rows.filter((r) => r.content.trim()).map((r) => ({ role: r.role, text: r.content, createdAt: r.createdAt })),
-    pendingAction: pending && new Date(pending.expiresAt) > now ? publicPending(pending) : null,
+    pendingAction: publicPending(pending),
   };
 }
 
@@ -265,7 +261,7 @@ export async function getSession({ userId, sessionId, now = new Date() }) {
  */
 export async function closeSession({ userId, sessionId }) {
   const session = await loadOwnedSession({ sessionId, userId });
-  await markSessionClosed({ sessionId: session.id, state: { ...readState(session), pendingAction: null } });
+  await markSessionClosed({ sessionId: session.id, state: { ...session.getState(), pendingAction: null } });
   return { sessionId: session.id, status: 'CLOSED' };
 }
 
@@ -278,20 +274,23 @@ export async function closeSession({ userId, sessionId }) {
  * @returns {Promise<ChatSession|null>}
  * @internal
  */
-export const getSessionById = (sessionId, db = prisma) => db.chatSession.findUnique({ where: { id: sessionId } });
+export const getSessionById = async (sessionId, db = prisma) => {
+  const row = await db.chatSession.findUnique({ where: { id: sessionId } });
+  return row && new ChatSession(row);
+};
 
 /**
  * Mở phiên trò chuyện mới của một user (trạng thái ACTIVE, state rỗng theo schema).
  * @internal
  */
-export const insertSession = (userId, db = prisma) => db.chatSession.create({ data: { userId } });
+export const insertSession = async (userId, db = prisma) => new ChatSession(await db.chatSession.create({ data: { userId } }));
 
 /**
  * Ghi lại trạng thái phiên (việc chờ xác nhận, đơn đang giữ…) và thời điểm hoạt động.
  * @internal
  */
-export const updateSessionState = ({ sessionId, state, lastActiveAt }, db = prisma) =>
-  db.chatSession.update({ where: { id: sessionId }, data: { state, ...(lastActiveAt && { lastActiveAt }) } });
+export const updateSessionState = async ({ sessionId, state, lastActiveAt }, db = prisma) =>
+  new ChatSession(await db.chatSession.update({ where: { id: sessionId }, data: { state, ...(lastActiveAt && { lastActiveAt }) } }));
 
 /**
  * ⭐ "Nhận phần" việc chờ xác nhận bằng MỘT câu cập nhật có điều kiện: chỉ ghi khi `lastActiveAt` còn đúng giá trị đã đọc.
@@ -307,22 +306,24 @@ export const claimPendingAction = async ({ sessionId, expectedLastActiveAt, stat
  * Đóng phiên (CLOSED) và ghi state mới (đã gỡ việc chờ).
  * @internal
  */
-export const markSessionClosed = ({ sessionId, state }, db = prisma) =>
-  db.chatSession.update({ where: { id: sessionId }, data: { status: 'CLOSED', state } });
+export const markSessionClosed = async ({ sessionId, state }, db = prisma) =>
+  new ChatSession(await db.chatSession.update({ where: { id: sessionId }, data: { status: 'CLOSED', state } }));
 
 /**
  * `take` tin MỚI NHẤT của phiên, theo thứ tự mới -> cũ (service đảo lại thành cũ -> mới).
  * @internal
  */
-export const getRecentMessages = ({ sessionId, take }, db = prisma) =>
-  db.chatMessage.findMany({ where: { sessionId }, orderBy: { createdAt: 'desc' }, take });
+export const getRecentMessages = async ({ sessionId, take }, db = prisma) =>
+  (await db.chatMessage.findMany({ where: { sessionId }, orderBy: { createdAt: 'desc' }, take })).map((r) => new ChatMessage(r));
 
 /**
  * Thời điểm của tin mới nhất (để tin kế tiếp luôn SAU nó). @returns {Promise<{ createdAt: Date }|null>}
  * @internal
  */
-export const getLastMessage = (sessionId, db = prisma) =>
-  db.chatMessage.findFirst({ where: { sessionId }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
+export const getLastMessage = async (sessionId, db = prisma) => {
+  const row = await db.chatMessage.findFirst({ where: { sessionId }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
+  return row && new ChatMessage(row);
+};
 
 /**
  * Ghi nhiều tin trong MỘT câu lệnh (tin của khách, các lượt gọi tool, câu trả lời).
@@ -334,11 +335,11 @@ export const insertMessages = (rows, db = prisma) => db.chatMessage.createMany({
  * Ghi một tin. @param {{ sessionId: string, role: string, content: string, createdAt: Date }} data
  * @internal
  */
-export const insertMessage = (data, db = prisma) => db.chatMessage.create({ data });
+export const insertMessage = async (data, db = prisma) => new ChatMessage(await db.chatMessage.create({ data }));
 
 /**
  * Chỉ các tin KHÁCH nhìn thấy (USER và ASSISTANT; lượt gọi tool ẩn), cũ -> mới.
  * @internal
  */
-export const listVisibleMessages = (sessionId, db = prisma) =>
-  db.chatMessage.findMany({ where: { sessionId, role: { in: ['USER', 'ASSISTANT'] } }, orderBy: { createdAt: 'asc' } });
+export const listVisibleMessages = async (sessionId, db = prisma) =>
+  (await db.chatMessage.findMany({ where: { sessionId, role: { in: ['USER', 'ASSISTANT'] } }, orderBy: { createdAt: 'asc' } })).map((r) => new ChatMessage(r));

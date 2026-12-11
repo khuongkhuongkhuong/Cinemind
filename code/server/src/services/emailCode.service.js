@@ -1,14 +1,11 @@
 import { createHmac, randomInt } from 'node:crypto';
 import { prisma } from '../config/prisma.js';
 import { env } from '../config/env.js';
+import { EmailCode } from '../entities/index.js';
 
 // Service phụ trách thực thể EmailCode: cấp và kiểm MÃ 6 SỐ gửi qua email (BR-41). Không gửi thư (auth.service lo).
 
-const TTL_MS = 10 * 60_000; // mã hết hạn sau 10 phút
-const COOLDOWN_MS = 60_000; // hai lần cấp mã cách nhau ít nhất 60 giây
-const WINDOW_MS = 60 * 60_000;
-const MAX_PER_WINDOW = 5; // tối đa 5 mã mỗi giờ: xin mã mới liên tục không cho đoán thêm vô hạn
-export const MAX_ATTEMPTS = 5;
+// Hằng (TTL 10 phút, chờ 60 giây giữa hai lần gửi, 5 mã / giờ, 5 lượt nhập) nằm ở EmailCode (entities/emailCode.entity.js).
 
 /**
  * Chỉ lưu bản băm có KHÓA (HMAC): mã chỉ có 1 triệu khả năng nên băm thường (SHA-256) bị dò ngược ngay nếu lộ database.
@@ -27,7 +24,7 @@ const seconds = (ms) => Math.max(1, Math.ceil(ms / 1000));
  */
 export async function issueCode({ userId, purpose, now = new Date() }) {
   const code = String(randomInt(0, 1_000_000)).padStart(6, '0'); // sinh ngẫu nhiên an toàn
-  const fresh = { codeHash: hashCode({ userId, purpose, code }), expiresAt: new Date(now.getTime() + TTL_MS), attempts: 0, sentAt: now };
+  const fresh = { codeHash: hashCode({ userId, purpose, code }), expiresAt: new Date(now.getTime() + EmailCode.TTL_MS), attempts: 0, sentAt: now };
   const current = await findCode({ userId, purpose });
 
   if (!current) {
@@ -36,22 +33,19 @@ export async function issueCode({ userId, purpose, now = new Date() }) {
       return { issued: true, code };
     } catch (err) {
       if (err.code !== 'P2002') throw err; // hai yêu cầu cùng lúc: UNIQUE(userId, purpose) chỉ cho một bên tạo
-      return { issued: false, retryAfterSec: seconds(COOLDOWN_MS) };
+      return { issued: false, retryAfterSec: seconds(EmailCode.COOLDOWN_MS) };
     }
   }
 
-  const cooldown = current.sentAt.getTime() + COOLDOWN_MS - now.getTime();
-  if (cooldown > 0) return { issued: false, retryAfterSec: seconds(cooldown) };
-  const newWindow = now.getTime() - current.windowStart.getTime() >= WINDOW_MS;
-  if (!newWindow && current.sendCount >= MAX_PER_WINDOW) {
-    return { issued: false, retryAfterSec: seconds(current.windowStart.getTime() + WINDOW_MS - now.getTime()) };
-  }
+  if (!current.canResend(now)) return { issued: false, retryAfterSec: seconds(current.cooldownLeftMs(now)) };
+  const newWindow = current.isInNewWindow(now);
+  if (current.isQuotaUsedUp(now)) return { issued: false, retryAfterSec: seconds(current.windowLeftMs(now)) };
   const replaced = await replaceCode({
     id: current.id,
     previousSentAt: current.sentAt,
     data: { ...fresh, sendCount: newWindow ? 1 : current.sendCount + 1, windowStart: newWindow ? now : current.windowStart },
   });
-  return replaced === 1 ? { issued: true, code } : { issued: false, retryAfterSec: seconds(COOLDOWN_MS) };
+  return replaced === 1 ? { issued: true, code } : { issued: false, retryAfterSec: seconds(EmailCode.COOLDOWN_MS) };
 }
 
 /**
@@ -66,7 +60,7 @@ export async function consumeCode({ userId, purpose, code, now = new Date() }) {
   // (2) Đúng mã thì xóa luôn (dùng một lần): hai yêu cầu đúng mã cùng lúc chỉ một bên xóa được.
   if ((await deleteMatchingCode({ userId, purpose, codeHash: hashCode({ userId, purpose, code }) })) === 1) return { ok: true };
   const current = await findCode({ userId, purpose });
-  return { ok: false, attemptsLeft: current ? Math.max(0, MAX_ATTEMPTS - current.attempts) : 0 };
+  return { ok: false, attemptsLeft: current ? current.attemptsLeft() : 0 };
 }
 
 /**
@@ -84,10 +78,13 @@ export const discardCode = ({ userId, purpose }, db) => deleteCodes({ userId, pu
  * @internal
  * @returns {Promise<EmailCode|null>}
  */
-export const findCode = ({ userId, purpose }, db = prisma) => db.emailCode.findUnique({ where: { userId_purpose: { userId, purpose } } });
+export const findCode = async ({ userId, purpose }, db = prisma) => {
+  const row = await db.emailCode.findUnique({ where: { userId_purpose: { userId, purpose } } });
+  return row && new EmailCode(row);
+};
 
-/** @internal */
-export const insertCode = (data, db = prisma) => db.emailCode.create({ data });
+/** @internal @returns {Promise<EmailCode>} */
+export const insertCode = async (data, db = prisma) => new EmailCode(await db.emailCode.create({ data }));
 
 /**
  * Thay mã NẾU chưa ai thay từ lúc đọc (so `sentAt`). @internal
@@ -102,7 +99,7 @@ export const replaceCode = async ({ id, previousSentAt, data }, db = prisma) =>
  */
 export const countAttempt = async ({ userId, purpose, now }, db = prisma) =>
   (await db.emailCode.updateMany({
-    where: { userId, purpose, expiresAt: { gt: now }, attempts: { lt: MAX_ATTEMPTS } }, data: { attempts: { increment: 1 } },
+    where: { userId, purpose, expiresAt: { gt: now }, attempts: { lt: EmailCode.MAX_ATTEMPTS } }, data: { attempts: { increment: 1 } },
   })).count;
 
 /** @internal @returns {Promise<number>} */

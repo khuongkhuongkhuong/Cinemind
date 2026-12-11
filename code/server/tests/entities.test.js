@@ -1,7 +1,7 @@
 // Test đơn vị cho lớp thực thể (docs/04 v1.32): hàm thuần, không cần database.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Showtime, Movie, Room, Seat, Ticket, SeatTypeSurcharge, PriceRule, Order, Payment, Promotion, User } from '../src/entities/index.js';
+import { Showtime, Movie, Room, Seat, Ticket, SeatTypeSurcharge, PriceRule, Order, Payment, Promotion, User, EmailCode, ChatSession, ChatMessage } from '../src/entities/index.js';
 
 const MIN = 60_000;
 const now = new Date('2026-10-02T10:00:00Z');
@@ -156,4 +156,49 @@ test('⭐ User: toJSON / toPublicUser KHÔNG BAO GIỜ chứa passwordHash; isEm
   assert.deepEqual(u.toPublicUser(), { id: 'u1', email: 'a@b.c', fullName: 'A', phone: null, role: 'USER', points: 3, emailVerified: false });
   assert.doesNotMatch(JSON.stringify(u), /passwordHash|bí-mật/);
   assert.doesNotMatch(JSON.stringify({ user: u }), /passwordHash|bí-mật/);
+});
+
+// ---- Đợt 3: EmailCode, ChatSession, ChatMessage ----
+
+test('EmailCode: attemptsLeft, chờ 60 giây (canResend), cửa sổ 1 giờ (isInNewWindow) và hạn mức 5 mã (isQuotaUsedUp)', () => {
+  const code = (extra = {}) => new EmailCode({ attempts: 0, sentAt: at(0), windowStart: at(0), sendCount: 1, ...extra });
+  assert.equal(code({ attempts: 2 }).attemptsLeft(), 3);
+  assert.equal(code({ attempts: 9 }).attemptsLeft(), 0); // không âm
+  assert.equal(code().canResend(at(0.5)), false); // 30 giây: còn phải chờ
+  assert.equal(code().cooldownLeftMs(at(0.5)), 30_000);
+  assert.equal(code().canResend(at(1)), true); // đúng 60 giây: được
+  assert.equal(code().isInNewWindow(at(59)), false);
+  assert.equal(code().isInNewWindow(at(60)), true); // đúng 1 giờ: sang cửa sổ mới
+  assert.equal(code({ sendCount: 5 }).isQuotaUsedUp(at(10)), true);
+  assert.equal(code({ sendCount: 5 }).isQuotaUsedUp(at(60)), false); // cửa sổ mới thì đếm lại
+  assert.equal(code({ sendCount: 4 }).isQuotaUsedUp(at(10)), false);
+  assert.equal(code().windowLeftMs(at(10)), 50 * MIN);
+  assert.equal(EmailCode.MAX_ATTEMPTS, 5);
+});
+
+test('ChatSession: isOwnedBy, isActive, getState (JSON lạ thì {}), getPendingAction theo actionId / hạn', () => {
+  const pending = { actionId: 'a1', tool: 'hold_seats', expiresAt: at(5).toISOString() };
+  const s = new ChatSession({ userId: 'u1', status: 'ACTIVE', state: { pendingAction: pending, currentOrderId: 'o1' } });
+  assert.equal(s.isOwnedBy('u1'), true);
+  assert.equal(s.isOwnedBy('u2'), false);
+  assert.equal(s.isActive(), true);
+  assert.equal(new ChatSession({ status: 'CLOSED' }).isActive(), false);
+  assert.deepEqual(new ChatSession({ state: null }).getState(), {});
+  assert.deepEqual(new ChatSession({ state: 'x' }).getState(), {});
+  assert.equal(s.getPendingAction({ actionId: 'a1' }), pending);
+  assert.equal(s.getPendingAction({ actionId: 'khac' }), null);
+  assert.equal(s.getPendingAction({ actionId: null }), null); // thiếu actionId không khớp việc nào
+  assert.equal(s.getPendingAction({ now: at(1) }), pending);
+  assert.equal(s.getPendingAction({ now: at(6) }), null); // hết hạn
+  assert.equal(s.getPendingAction({ actionId: 'a1' , now: at(6) }), null);
+  assert.equal(new ChatSession({ state: {} }).getPendingAction({ actionId: 'a1' }), null);
+});
+
+test('ChatMessage.toLlmMessage: USER / ASSISTANT (kèm toolCalls) / TOOL (kèm callId)', () => {
+  assert.deepEqual(new ChatMessage({ role: 'USER', content: 'chào' }).toLlmMessage(), { role: 'user', content: 'chào' });
+  assert.deepEqual(new ChatMessage({ role: 'ASSISTANT', content: 'ok' }).toLlmMessage(), { role: 'assistant', content: 'ok' });
+  const calls = [{ id: 'c1', name: 'find_showtimes', input: {} }];
+  assert.deepEqual(new ChatMessage({ role: 'ASSISTANT', content: '', toolInput: { calls } }).toLlmMessage(), { role: 'assistant', content: '', toolCalls: calls });
+  assert.deepEqual(new ChatMessage({ role: 'TOOL', content: '{}', toolName: 'find_showtimes', toolInput: { callId: 'c1' } }).toLlmMessage(),
+    { role: 'tool', toolCallId: 'c1', name: 'find_showtimes', content: '{}' });
 });

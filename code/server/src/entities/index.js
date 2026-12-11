@@ -10,3 +10,6 @@ export { Order } from './order.entity.js';
 export { Payment } from './payment.entity.js';
 export { Promotion } from './promotion.entity.js';
 export { User } from './user.entity.js';
+export { EmailCode } from './emailCode.entity.js';
+export { ChatSession } from './chatSession.entity.js';
+export { ChatMessage } from './chatMessage.entity.js';
