@@ -1,4 +1,5 @@
 import { prisma } from '../config/prisma.js';
+import { Ticket } from '../entities/index.js';
 
 // Service phụ trách thực thể Ticket (docs/04 mục 5.2). Hàm nhận tham số cuối `db` được GỌI TRONG transaction của service khác:
 // truyền `tx` vào đó; không truyền thì dùng kết nối mặc định.
@@ -12,8 +13,8 @@ export async function getSeatStatuses({ showtimeId, now = new Date() }) {
   const rows = await listOccupiedTicketsOfShowtime(showtimeId);
   const map = new Map();
   for (const t of rows) {
-    if (t.status === 'SOLD') map.set(t.seatId, 'SOLD');
-    else if (t.order.expiresAt > now) map.set(t.seatId, 'HELD'); // HELD quá hạn = trống
+    const status = t.getOccupyStatus(now); // SOLD | HELD còn hạn | null (HELD quá hạn = trống)
+    if (status) map.set(t.seatId, status);
   }
   return map;
 }
@@ -76,7 +77,7 @@ export async function sellTicketsOfOrder({ orderId, now }, db) {
   const { showtimeId } = tickets[0]; // mọi vé của một đơn cùng một suất
   // Nhả vé HELD quá hạn của NGƯỜI KHÁC trên các ghế của đơn, để vé của đơn này chiếm lại được (IPN đến muộn).
   await releaseExpiredHeldTickets({ showtimeId, seatIds: tickets.map((t) => t.seatId), now, exceptOrderId: orderId }, db);
-  for (const t of tickets) await markTicketSold({ ticketId: t.id, seatId: t.seatId }, db);
+  for (const t of tickets) await markTicketSold({ ticketId: t.id, data: t.toSoldData() }, db);
 }
 
 /**
@@ -110,13 +111,13 @@ const takenWhere = (now) => ({ OR: [{ status: 'SOLD' }, { status: 'HELD', order:
 /**
  * Vé còn giữ chỗ (HELD/SOLD, kể cả HELD đã quá hạn) của một suất, kèm hạn của đơn — cho sơ đồ ghế.
  * @internal
- * @returns {Promise<Array<{ seatId: string, status: string, order: { expiresAt: Date } }>>}
+ * @returns {Promise<Ticket[]>} (mỗi vé chỉ có seatId, status, order.expiresAt)
  */
-export const listOccupiedTicketsOfShowtime = (showtimeId, db = prisma) =>
-  db.ticket.findMany({
+export const listOccupiedTicketsOfShowtime = async (showtimeId, db = prisma) =>
+  (await db.ticket.findMany({
     where: { showtimeId, occupiedSeatId: { not: null } },
     select: { seatId: true, status: true, order: { select: { expiresAt: true } } },
-  });
+  })).map((r) => new Ticket(r));
 
 /**
  * showtimeId của mọi vé đang chiếm ghế trong các suất (service tự đếm theo suất). @returns {Promise<Array<{ showtimeId: string }>>}
@@ -126,11 +127,11 @@ export const listTakenTicketShowtimeIds = ({ showtimeIds, now }, db = prisma) =>
   db.ticket.findMany({ where: { showtimeId: { in: showtimeIds }, ...takenWhere(now) }, select: { showtimeId: true } });
 
 /**
- * Vé đang chiếm các ghế đã cho (để báo ghế nào vừa bị lấy). @returns {Promise<Array<{ seatId: string, seatLabel: string }>>}
+ * Vé đang chiếm các ghế đã cho (để báo ghế nào vừa bị lấy). @returns {Promise<Ticket[]>}
  * @internal
  */
-export const findTakenTickets = ({ showtimeId, seatIds, now }, db = prisma) =>
-  db.ticket.findMany({ where: { showtimeId, seatId: { in: seatIds }, ...takenWhere(now) }, select: { seatId: true, seatLabel: true } });
+export const findTakenTickets = async ({ showtimeId, seatIds, now }, db = prisma) =>
+  (await db.ticket.findMany({ where: { showtimeId, seatId: { in: seatIds }, ...takenWhere(now) }, select: { seatId: true, seatLabel: true } })).map((r) => new Ticket(r));
 
 /**
  * ⭐ TRỌNG TÀI chống trùng ghế: chèn TẤT CẢ vé của đơn trong MỘT câu lệnh, trạng thái HELD, occupiedSeatId = seatId.
@@ -167,20 +168,21 @@ export const releaseExpiredHeldTickets = ({ showtimeId, seatIds, now, exceptOrde
       AND (${exceptOrderId}::uuid IS NULL OR t."orderId" <> ${exceptOrderId}::uuid)`;
 
 /**
- * Vé của một đơn (để bán khi IPN). @returns {Promise<Array<{ id: string, showtimeId: string, seatId: string, status: string }>>}
+ * Vé của một đơn (để bán khi IPN). @returns {Promise<Ticket[]>}
  * @internal
  */
-export const listTicketsOfOrder = (orderId, db = prisma) =>
-  db.ticket.findMany({ where: { orderId }, select: { id: true, showtimeId: true, seatId: true, status: true } });
+export const listTicketsOfOrder = async (orderId, db = prisma) =>
+  (await db.ticket.findMany({ where: { orderId }, select: { id: true, showtimeId: true, seatId: true, status: true } })).map((r) => new Ticket(r));
 
 /**
- * ⭐ Bán một vé: SOLD + occupiedSeatId = seatId. Vé đang HELD chỉ đổi trạng thái; vé đã RELEASED (đơn từng hết hạn) chiếm lại ghế —
+ * ⭐ Bán một vé: ghi `data` = `ticket.toSoldData()` (SOLD + occupiedSeatId = seatId). Vé đang HELD chỉ đổi trạng thái; vé đã RELEASED (đơn từng hết hạn) chiếm lại ghế —
  * nếu ghế đã thuộc vé khác thì UNIQUE báo P2002 và service ROLLBACK (IPN đến muộn, BR-31).
  * @internal
- * @returns {Promise<object>} Ticket sau khi cập nhật
+ * @param {{ ticketId: string, data: { status: 'SOLD', occupiedSeatId: string } }} params `data` lấy từ `Ticket.toSoldData()`
+ * @returns {Promise<number>} số vé đã cập nhật (P2002 nếu ghế đã thuộc vé khác)
  */
-export const markTicketSold = ({ ticketId, seatId }, db = prisma) =>
-  db.ticket.update({ where: { id: ticketId }, data: { status: 'SOLD', occupiedSeatId: seatId } });
+export const markTicketSold = async ({ ticketId, data }, db = prisma) =>
+  (await db.ticket.updateMany({ where: { id: ticketId }, data })).count;
 
 /**
  * Số vé "đã có người mua / giữ" của suất (không cho sửa / hủy suất): SOLD, HELD còn hạn, hoặc thuộc đơn REFUND_PENDING.

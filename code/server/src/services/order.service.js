@@ -130,7 +130,7 @@ function runHoldTransaction({ userId, showtime, seats, priced, source }) {
       orderId: order.id,
       showtimeId: showtime.id,
       now,
-      seats: seats.map((s) => ({ seatId: s.id, seatLabel: `${s.row}${s.number}`, seatType: s.type, price: priceBySeat.get(s.id) })),
+      seats: seats.map((s) => ({ seatId: s.id, seatLabel: s.getLabel(), seatType: s.type, price: priceBySeat.get(s.id) })),
     }, tx);
 
     return getOrderDetail(order.id, tx);

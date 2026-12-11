@@ -247,9 +247,16 @@ test('⭐ schema.prisma có UNIQUE (showtimeId, occupiedSeatId) trên Ticket —
   if (existsSync(docs)) assert.equal(readFileSync(docs, 'utf8').replace(/\r\n/g, '\n'), schema.replace(/\r\n/g, '\n'));
 });
 
-test('⭐ occupiedSeatId CHỈ do ticket.service.js ghi / đọc trong src/ (cột kỹ thuật, luôn cùng câu lệnh với status)', () => {
-  assert.deepEqual(files(SRC).filter((f) => !f.endsWith('ticket.service.js') && /occupiedSeatId/.test(code(f))).map(rel), []);
+test('⭐ occupiedSeatId CHỈ do ticket.service.js ghi / đọc trong src/ (cột kỹ thuật, luôn cùng câu lệnh với status); ticket.entity.js chỉ SOẠN dữ liệu (toSoldData), không ghi DB', () => {
+  assert.deepEqual(files(SRC).filter((f) => !/ticket\.(service|entity)\.js$/.test(f) && /occupiedSeatId/.test(code(f))).map(rel), []);
   assert.match(code(join(SRC, 'services', 'ticket.service.js')), /occupiedSeatId/);
+});
+
+test('entities/ (docs/04 v1.32): lớp thực thể chỉ chứa dữ liệu + hàm thuần — KHÔNG import Prisma / service / lib / config, không async', () => {
+  const entityFiles = files(join(SRC, 'entities'));
+  assert.ok(entityFiles.length >= 8, 'thiếu file trong entities/');
+  const bad = entityFiles.filter((f) => /from '(@prisma|\.\.\/(config|services|lib|controllers|routes|ai))|\bprisma\b|\basync\b|\bawait\b/.test(code(f))).map(rel);
+  assert.deepEqual(bad, []);
 });
 
 test('vòng import showtime.service <-> seat.service (docs/04 v1.25) an toàn: không dùng import của nhau ở mức module (chỉ trong thân hàm)', () => {

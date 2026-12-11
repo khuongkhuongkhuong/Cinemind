@@ -1,4 +1,5 @@
 import { prisma } from '../config/prisma.js';
+import { Seat } from '../entities/index.js';
 import { AppError } from '../utils/AppError.js';
 import { toVnClock } from '../lib/time.js';
 import { priceSeats } from './pricing.service.js';
@@ -25,6 +26,7 @@ async function loadSeatMap({ showtimeId }) {
 
   return {
     basePrice: showtime.basePrice,
+    seatEntities: new Map(seats.map((s) => [s.id, s])), // id -> Seat, để suggestSeats gọi seat.isPairOf
     map: {
       showtime: toDetail(showtime, now),
       rows: [...new Set(seats.map((s) => s.row))],
@@ -34,10 +36,10 @@ async function loadSeatMap({ showtimeId }) {
           id: s.id,
           row: s.row,
           number: s.number,
-          label: `${s.row}${s.number}`,
+          label: s.getLabel(),
           type: s.type,
           pairCode: s.pairCode,
-          status: s.isActive ? (statuses.get(s.id) ?? 'AVAILABLE') : 'UNAVAILABLE',
+          status: s.isBookable() ? (statuses.get(s.id) ?? 'AVAILABLE') : 'UNAVAILABLE',
           price: p.pairPrice ?? p.price, // ghế đôi: hiển thị giá cả cặp (hợp đồng mục 3.3)
         };
       }),
@@ -124,10 +126,10 @@ export async function getSeatsForBooking({ roomId, seatIds }) {
   if (seats.length !== seatIds.length) {
     throw new AppError('NOT_FOUND', { message: 'Có ghế không thuộc phòng chiếu của suất này.' });
   }
-  const broken = seats.filter((s) => !s.isActive);
+  const broken = seats.filter((s) => !s.isBookable());
   if (broken.length) {
     throw new AppError('SEAT_UNAVAILABLE', {
-      details: { seatIds: broken.map((s) => s.id), seatLabels: broken.map((s) => `${s.row}${s.number}`) },
+      details: { seatIds: broken.map((s) => s.id), seatLabels: broken.map((s) => s.getLabel()) },
     });
   }
   // BR-05: ghế đôi phải đủ cả cặp (2 ghế cùng pairCode đều có trong lựa chọn)
@@ -155,7 +157,7 @@ export async function suggestSeats({ showtimeId, quantity, preference = 'CENTER'
   const wantCouple = seatType === 'COUPLE';
   if (wantCouple && quantity % 2 !== 0) throw fieldError('quantity', 'Ghế đôi phải chọn theo cặp (số ghế chẵn).'); // BR-05
 
-  const { map, basePrice } = await loadSeatMap({ showtimeId });
+  const { map, basePrice, seatEntities } = await loadSeatMap({ showtimeId });
   if (!map.showtime.isOpenForSale) throw new AppError('SHOWTIME_CLOSED'); // BR-04
 
   // Mỗi "đơn vị" là một ghế lẻ, hoặc một CẶP ghế đôi (hai ghế cùng pairCode liền nhau, đều trống).
@@ -171,7 +173,7 @@ export async function suggestSeats({ showtimeId, quantity, preference = 'CENTER'
     if (!wantCouple) return sorted.map((s) => ({ seats: [s], number: s.number, type: s.type }));
     const pairs = [];
     for (let i = 0; i < sorted.length - 1; i++) {
-      if (sorted[i].pairCode && sorted[i].pairCode === sorted[i + 1].pairCode && sorted[i + 1].number === sorted[i].number + 1) {
+      if (seatEntities.get(sorted[i].id).isPairOf(sorted[i + 1])) {
         pairs.push({ seats: [sorted[i], sorted[i + 1]], number: sorted[i].number, type: 'COUPLE' });
         i++;
       }
@@ -272,14 +274,16 @@ export async function previewHold({ showtimeId, seatIds }) {
  * @internal
  * @returns {Promise<Seat[]>}
  */
-export const getSeatsOfRoom = (roomId, db = prisma) => db.seat.findMany({ where: { roomId }, orderBy: [{ row: 'asc' }, { number: 'asc' }] });
+export const getSeatsOfRoom = async (roomId, db = prisma) =>
+  (await db.seat.findMany({ where: { roomId }, orderBy: [{ row: 'asc' }, { number: 'asc' }] })).map((r) => new Seat(r));
 
 /**
  * Các ghế (trong danh sách id) THUỘC phòng đã cho; ghế không thuộc phòng thì không có trong kết quả.
  * @internal
  * @returns {Promise<Seat[]>}
  */
-export const findSeatsInRoom = ({ roomId, seatIds }, db = prisma) => db.seat.findMany({ where: { id: { in: seatIds }, roomId } });
+export const findSeatsInRoom = async ({ roomId, seatIds }, db = prisma) =>
+  (await db.seat.findMany({ where: { id: { in: seatIds }, roomId } })).map((r) => new Seat(r));
 
 /** Thêm nhiều ghế trong một câu lệnh. @internal */
 export const insertSeats = (rows, db = prisma) => db.seat.createMany({ data: rows });

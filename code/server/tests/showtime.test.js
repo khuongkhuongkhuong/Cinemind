@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 process.env.NODE_ENV = 'test';
 const { default: app } = await import('../src/app.js');
 const { prisma } = await import('../src/config/prisma.js');
-const { isOpenForSale } = await import('../src/services/showtime.service.js');
+const { Showtime } = await import('../src/entities/index.js');
 
 let server;
 let base;
@@ -37,13 +37,13 @@ const get = async (path) => {
   return { status: res.status, json: await res.json() };
 };
 
-test('isOpenForSale: BR-04 — còn > 15 phút mới bán; suất CANCELLED thì không', () => {
+test('Showtime.isOpenForSale: BR-04 — còn > 15 phút mới bán; suất CANCELLED thì không', () => {
   const now = new Date('2026-10-02T10:00:00Z');
-  const at = (min, status = 'OPEN') => ({ status, startTime: new Date(now.getTime() + min * minute) });
-  assert.equal(isOpenForSale(at(16), now), true);
-  assert.equal(isOpenForSale(at(15), now), false); // đúng 15 phút: đã đóng
-  assert.equal(isOpenForSale(at(-5), now), false); // đã chiếu
-  assert.equal(isOpenForSale(at(120, 'CANCELLED'), now), false);
+  const at = (min, status = 'OPEN') => new Showtime({ status, startTime: new Date(now.getTime() + min * minute) });
+  assert.equal(at(16).isOpenForSale(now), true);
+  assert.equal(at(15).isOpenForSale(now), false); // đúng 15 phút: đã đóng
+  assert.equal(at(-5).isOpenForSale(now), false); // đã chiếu
+  assert.equal(at(120, 'CANCELLED').isOpenForSale(now), false);
 });
 
 test('GET /showtimes/:id trả đủ phim, rạp, phòng', async () => {

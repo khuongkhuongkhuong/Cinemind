@@ -59,7 +59,7 @@ test('insertShowtime / updateShowtimeById trả đúng dạng ADMIN_SELECT (kèm
 
   const upd = await showtimeSvc.updateShowtimeById(s.id, { basePrice: 99_000, audio: 'DUBBED' });
   assert.deepEqual([upd.basePrice, upd.audio], [99_000, 'DUBBED']);
-  assert.deepEqual(await showtimeSvc.getShowtimeRoomAndStatus(s.id), { roomId: room.id, status: 'OPEN' });
+  assert.deepEqual({ ...(await showtimeSvc.getShowtimeRoomAndStatus(s.id)) }, { roomId: room.id, status: 'OPEN' }); // thực thể Showtime chỉ mang 2 trường đã select
   assert.equal((await showtimeSvc.getShowtimeWithMovie(s.id)).movie.id, movie.id);
   assert.equal((await showtimeSvc.getShowtimeDetail(s.id)).room.cinema.name, cinema.name);
   assert.equal((await showtimeSvc.getAdminShowtime(s.id)).id, s.id);

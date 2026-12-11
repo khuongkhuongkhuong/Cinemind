@@ -1,6 +1,7 @@
 import { prisma } from '../config/prisma.js';
 import { AppError } from '../utils/AppError.js';
 import { vnWeekday } from '../lib/time.js';
+import { PriceRule, SeatTypeSurcharge } from '../entities/index.js';
 
 /**
  * Loại ngày của một suất chiếu theo giờ Việt Nam (BR-12): T6–CN = WEEKEND, còn lại WEEKDAY.
@@ -24,16 +25,16 @@ export async function getBasePrice({ format, startTime }) {
   const dayType = getDayType({ startTime });
   const rule = await findPriceRule({ format, dayType });
   if (!rule) throw new AppError('NOT_FOUND', { message: `Chưa có bảng giá cho ${format} / ${dayType}.` });
-  return { basePrice: rule.basePrice, dayType };
+  return rule.toBasePriceResult();
 }
 
 /**
- * Bảng phụ thu theo loại ghế, ví dụ { STANDARD: 0, VIP: 15000, COUPLE: 20000 }.
+ * Bảng phụ thu theo loại ghế: loại ghế -> thực thể SeatTypeSurcharge (vd `table.VIP.surcharge` = 15000).
  * @returns {Promise<SurchargeTable>}
  */
 export async function getSurcharges() {
   const rows = await getAllSurcharges();
-  return Object.fromEntries(rows.map((r) => [r.seatType, r.surcharge]));
+  return Object.fromEntries(rows.map((r) => [r.seatType, r]));
 }
 
 /**
@@ -45,19 +46,20 @@ export async function getSurcharges() {
  *
  * @param {{
  *   basePrice: number,
- *   surcharges: Record<string, number>,
+ *   surcharges: Record<string, SeatTypeSurcharge>,
  *   seats: Array<{ id: string, type: 'STANDARD' | 'VIP' | 'COUPLE', pairCode?: string | null }>
  * }} params
  * @returns {SeatPricing}
  *   `pairPrice` (chỉ ghế đôi) = giá cả cặp, để sơ đồ ghế hiển thị.
  */
 export function calcSeatPrices({ basePrice, surcharges, seats }) {
+  const surchargeOf = (seatType) => surcharges[seatType] ?? new SeatTypeSurcharge({ seatType, surcharge: 0 }); // chưa có phụ thu = 0
   const coupleCount = {}; // pairCode -> số ghế đã gặp, để chia nửa giá cho từng ghế
   const priced = seats.map((seat) => {
     if (seat.type !== 'COUPLE') {
-      return { id: seat.id, price: basePrice + (surcharges[seat.type] ?? 0) };
+      return { id: seat.id, price: surchargeOf(seat.type).applyTo(basePrice) };
     }
-    const pairPrice = basePrice * 2 + (surcharges.COUPLE ?? 0);
+    const pairPrice = surchargeOf('COUPLE').pairPrice(basePrice);
     const seen = (coupleCount[seat.pairCode] = (coupleCount[seat.pairCode] ?? 0) + 1);
     const half = Math.floor(pairPrice / 2);
     return { id: seat.id, price: seen === 1 ? half : pairPrice - half, pairPrice };
@@ -85,11 +87,13 @@ export async function priceSeats({ basePrice, seats }) {
  * @param {{ format: 'F2D'|'F3D'|'IMAX', dayType: 'WEEKDAY'|'WEEKEND' }} key
  * @returns {Promise<PriceRule|null>}
  */
-export const findPriceRule = ({ format, dayType }, db = prisma) =>
-  db.priceRule.findUnique({ where: { format_dayType: { format, dayType } } });
+export const findPriceRule = async ({ format, dayType }, db = prisma) => {
+  const row = await db.priceRule.findUnique({ where: { format_dayType: { format, dayType } } });
+  return row && new PriceRule(row);
+};
 
 /**
  * Toàn bộ phụ thu theo loại ghế (BR-13). @returns {Promise<SeatTypeSurcharge[]>}
  * @internal
  */
-export const getAllSurcharges = (db = prisma) => db.seatTypeSurcharge.findMany();
+export const getAllSurcharges = async (db = prisma) => (await db.seatTypeSurcharge.findMany()).map((r) => new SeatTypeSurcharge(r));

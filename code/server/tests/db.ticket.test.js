@@ -106,7 +106,7 @@ test('releaseHeldTicketsOfOrders: chỉ vé HELD của ĐÚNG các đơn đó ->
   await reset();
   const a = await mkOrder(user); const b = await mkOrder(other);
   await ticketSvc.insertTickets([row(a.id, showtime, 'A1'), row(a.id, showtime, 'A2'), row(b.id, showtime, 'A3')]);
-  await ticketSvc.markTicketSold({ ticketId: (await ticketsOf(a.id))[1].id, seatId: seatId('A2') }); // A2 đã bán
+  await ticketSvc.markTicketSold({ ticketId: (await ticketsOf(a.id))[1].id, data: { status: 'SOLD', occupiedSeatId: seatId('A2') } }); // A2 đã bán
 
   assert.equal(await ticketSvc.releaseTicketsOfOrders([a.id]), 1); // chỉ A1
   assert.deepEqual((await ticketsOf(a.id)).map((t) => [t.seatLabel, t.status, t.occupiedSeatId]), [['A1', 'RELEASED', null], ['A2', 'SOLD', seatId('A2')]]);
@@ -125,7 +125,7 @@ test('⭐ releaseExpiredHeldTickets (dọn lười): chỉ vé HELD của ĐƠN 
   await ticketSvc.insertTickets([row(expired.id, showtime, 'A1'), row(expired.id, showtime, 'A2'), row(expired.id, showtime, 'A3')]);
   await ticketSvc.insertTickets([row(expiredOtherShow.id, showtime2, 'A1')]);
   await ticketSvc.insertTickets([row(live.id, showtime, 'A4')]);
-  await ticketSvc.markTicketSold({ ticketId: (await ticketsOf(expired.id))[2].id, seatId: seatId('A3') }); // A3 đã bán (dù đơn quá hạn)
+  await ticketSvc.markTicketSold({ ticketId: (await ticketsOf(expired.id))[2].id, data: { status: 'SOLD', occupiedSeatId: seatId('A3') } }); // A3 đã bán (dù đơn quá hạn)
 
   const now = new Date();
   // xin A1, A3, A4 của suất 1: chỉ A1 (HELD + quá hạn + được xin) bị nhả
@@ -145,7 +145,7 @@ test('⭐ releaseExpiredHeldTickets KHÔNG BAO GIỜ nhả vé đã SOLD (IPN v�
   const o = await mkOrder(user, { expiresAt: past() }); // đơn quá hạn (IPN đến muộn)
   await ticketSvc.insertTickets([row(o.id, showtime, 'A5')]);
   const [t] = await ticketsOf(o.id);
-  await ticketSvc.markTicketSold({ ticketId: t.id, seatId: seatId('A5') });
+  await ticketSvc.markTicketSold({ ticketId: t.id, data: { status: 'SOLD', occupiedSeatId: seatId('A5') } });
   assert.equal(await ticketSvc.releaseExpiredHeldTickets({ showtimeId: showtime.id, seatIds: [seatId('A5')], now: new Date() }), 0);
   assert.deepEqual((await ticketsOf(o.id)).map((x) => [x.status, x.occupiedSeatId]), [['SOLD', seatId('A5')]]);
 
@@ -155,7 +155,7 @@ test('⭐ releaseExpiredHeldTickets KHÔNG BAO GIỜ nhả vé đã SOLD (IPN v�
     await ticketSvc.insertTickets([row(x.id, showtime2, 'A5')]);
     const [tx1] = await ticketsOf(x.id);
     await Promise.all([
-      ticketSvc.markTicketSold({ ticketId: tx1.id, seatId: seatId('A5') }),
+      ticketSvc.markTicketSold({ ticketId: tx1.id, data: { status: 'SOLD', occupiedSeatId: seatId('A5') } }),
       ticketSvc.releaseExpiredHeldTickets({ showtimeId: showtime2.id, seatIds: [seatId('A5')], now: new Date() }),
     ]);
     assert.equal((await ticketsOf(x.id))[0].status, 'SOLD', `vòng ${i}`);
@@ -169,18 +169,19 @@ test('⭐ markTicketSold: HELD -> SOLD; vé đã RELEASED chiếm lại ghế n�
   const a = await mkOrder(user); const b = await mkOrder(other);
   await ticketSvc.insertTickets([row(a.id, showtime, 'A1')]);
   const [ta] = await ticketsOf(a.id);
-  const sold = await ticketSvc.markTicketSold({ ticketId: ta.id, seatId: seatId('A1') });
-  assert.deepEqual([sold.status, sold.occupiedSeatId], ['SOLD', seatId('A1')]);
+  assert.equal(await ticketSvc.markTicketSold({ ticketId: ta.id, data: { status: 'SOLD', occupiedSeatId: seatId('A1') } }), 1); // trả số vé đã cập nhật
+  assert.deepEqual((await ticketsOf(a.id)).map((x) => [x.status, x.occupiedSeatId]), [['SOLD', seatId('A1')]]);
 
   // b: vé RELEASED trên A2 (đơn từng hết hạn) -> chiếm lại được khi A2 còn trống
   await prisma.ticket.create({ data: row(b.id, showtime, 'A2', { status: 'RELEASED' }) });
   const [tb] = await ticketsOf(b.id);
-  assert.equal((await ticketSvc.markTicketSold({ ticketId: tb.id, seatId: seatId('A2') })).status, 'SOLD');
+  assert.equal(await ticketSvc.markTicketSold({ ticketId: tb.id, data: { status: 'SOLD', occupiedSeatId: seatId('A2') } }), 1);
+  assert.equal((await ticketsOf(b.id))[0].status, 'SOLD');
 
   // c: vé RELEASED trên A1 nhưng A1 đã SOLD cho a -> P2002, vé c giữ nguyên
   const c = await mkOrder(other);
   const tc = await prisma.ticket.create({ data: row(c.id, showtime, 'A1', { status: 'RELEASED' }) });
-  const err = await ticketSvc.markTicketSold({ ticketId: tc.id, seatId: seatId('A1') }).then(() => null, (e) => e);
+  const err = await ticketSvc.markTicketSold({ ticketId: tc.id, data: { status: 'SOLD', occupiedSeatId: seatId('A1') } }).then(() => null, (e) => e);
   assert.equal(err.code, 'P2002');
   assert.deepEqual((await ticketsOf(c.id)).map((x) => [x.status, x.occupiedSeatId]), [['RELEASED', null]]);
   assert.equal((await ticketsOf(a.id))[0].status, 'SOLD'); // vé người kia không đổi
@@ -191,7 +192,7 @@ test('đọc: listOccupiedTicketsOfShowtime (HELD/SOLD, kể cả HELD quá hạ
   await reset();
   const live = await mkOrder(user); const old = await mkOrder(other, { expiresAt: past() }); const gone = await mkOrder(other);
   await ticketSvc.insertTickets([row(live.id, showtime, 'A1'), row(live.id, showtime, 'A2'), row(old.id, showtime, 'A3')]);
-  await ticketSvc.markTicketSold({ ticketId: (await ticketsOf(live.id))[1].id, seatId: seatId('A2') });
+  await ticketSvc.markTicketSold({ ticketId: (await ticketsOf(live.id))[1].id, data: { status: 'SOLD', occupiedSeatId: seatId('A2') } });
   await prisma.ticket.create({ data: row(gone.id, showtime, 'A4', { status: 'RELEASED' }) });
   const liveShow2 = await mkOrder(user);
   await ticketSvc.insertTickets([row(liveShow2.id, showtime2, 'A1')]);

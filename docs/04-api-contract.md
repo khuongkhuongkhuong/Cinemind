@@ -526,7 +526,7 @@ flowchart LR
 | `routes/` | Khai báo method + path, gắn middleware (`requireAuth`, `requireRole`, `validate`) | Viết logic |
 | `controllers/` | Lấy `req.params / body / query / user`, gọi **một** hàm service, trả `res` theo định dạng chuẩn | Import Prisma; tính toán nghiệp vụ |
 | `services/` | Logic nghiệp vụ, mở transaction (qua `runInTransaction` của `config/prisma.js`), kiểm tra luật BR; **truy vấn bảng của chính thực thể mình** bằng các hàm nội bộ `@internal` (v1.26); nhận **tham số thuần** (`userId`, `showtimeId`…), trả **object thuần**, lỗi thì `throw new AppError(code)` | Đụng tới `req`, `res`, cookie, header; truy vấn bảng của **thực thể khác** (phải gọi service phụ trách); để file khác import hàm `@internal` |
-| `entity` (mô hình Prisma) | Chỉ **chứa dữ liệu** (các cột của bảng) | Có hàm truy vấn CSDL — mọi truy vấn nằm ở hàm `@internal` của service thực thể đó |
+| `entities/` (lớp thực thể, v1.32) | **Dữ liệu** (các cột của bảng) + **hàm nghiệp vụ thuần** tính trên chính dữ liệu đó (`showtime.isOpenForSale(now)`, `seat.getLabel()`…). Hàm khởi tạo nhận một object; quan hệ lồng cũng được tạo thành thực thể | Truy vấn CSDL; import Prisma / service / `lib`; đọc hay ghi thứ gì ngoài chính đối tượng và tham số. Được `throw new AppError(...)` khi luật nghiệp vụ bị vi phạm |
 | `lib/` | Tiện ích kỹ thuật không chứa luật nghiệp vụ | Truy cập DB |
 
 **Quy ước truy vấn trong service (v1.26 — bỏ tầng `dao/` theo nhận xét GVHD tuần 9: "đã dùng Service rồi thì thôi đừng dùng DAO nữa"):**
@@ -722,3 +722,4 @@ Bên trong mỗi phía, chia **theo nhóm chức năng** (mỗi nhóm một file
 | 27/11/2026 | 1.29 | Mục 2.7, 5.2: quản lý phòng chiếu (`POST /admin/cinemas/:id/rooms`, `PUT` / `DELETE /admin/rooms/:id`, FR-32a); phòng ngưng hoặc rạp tắt thì suất đóng bán. Chỉ thêm endpoint, không phá client cũ | Người A + B |
 | 27/11/2026 | 1.30 | Mục 2.7: `GET /admin/orders/:id` thêm `createdAt` (trang chi tiết đơn cần hiển thị; thiếu trường này làm trang quản trị lỗi). Chỉ thêm trường | Người A + B |
 | 27/11/2026 | 1.31 | Mục 1.2, 2.1, 5.2: xác minh email và quên mật khẩu (4 endpoint `/auth/...`, mã `EMAIL_NOT_VERIFIED`, `CODE_INVALID`, `user.emailVerified`, `emailCode.service`). `POST /orders` thêm lỗi `EMAIL_NOT_VERIFIED` | Người A + B |
+| 11/12/2026 | 1.32 | Mục 5.2: thêm thư mục `server/src/entities/` — lớp thực thể (Showtime, Movie, Room, Seat, Ticket, SeatTypeSurcharge, PriceRule… làm theo đợt) có hàm nghiệp vụ thuần; service tạo đối tượng thực thể ngay trong hàm truy vấn của mình và gọi hàm của thực thể thay cho hàm tính toán cũ (theo nhận xét GVHD về biểu đồ tuần tự: "lớp này phải thực hiện hàm nào đó"). Không đổi endpoint, request, response, mã lỗi | Theo YeuCau_Code_LopThucThe |

@@ -4,6 +4,7 @@ import { VN_OFFSET_MS, toVnClock } from '../lib/time.js';
 import { getBasePrice } from './pricing.service.js';
 import { buildMeta, toSkipTake } from '../utils/pagination.js';
 import { findCitiesByName, getActiveCinemaSummary } from './catalog.service.js';
+import { Showtime } from '../entities/index.js';
 import * as movieService from './movie.service.js';
 import * as roomService from './room.service.js';
 import * as ticketService from './ticket.service.js';
@@ -24,19 +25,8 @@ export const ADMIN_SELECT = {
   room: { select: { id: true, name: true, cinema: { select: { id: true, name: true } } } },
 };
 
-const SALE_CUTOFF_MS = 15 * 60_000; // BR-04: ngừng bán online 15 phút trước giờ chiếu
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const minutesOf = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
-
-/**
- * Suất còn mở bán không? (BR-04) — hàm thuần, order.service dùng lại khi giữ ghế.
- * Nếu dòng suất có kèm phòng / rạp (SHOWTIME_INCLUDE) thì phòng ngưng hoặc rạp tắt cũng là đóng bán (v1.29).
- * @param {{ status: string, startTime: Date, room?: { isActive?: boolean, cinema?: { isActive?: boolean } } }} showtime
- * @param {Date} [now]
- */
-export const isOpenForSale = (showtime, now = new Date()) =>
-  showtime.status === 'OPEN' && showtime.startTime.getTime() - now.getTime() > SALE_CUTOFF_MS
-  && showtime.room?.isActive !== false && showtime.room?.cinema?.isActive !== false;
 
 /** "2026-10-02" (theo giờ VN) -> khoảng [00:00, 24:00) của ngày đó, tính bằng mốc UTC. */
 export function vnDayRange(dateStr) {
@@ -57,7 +47,7 @@ export const toDetail = (s, now) => ({
   endTime: s.endTime,
   format: s.format,
   audio: s.audio,
-  isOpenForSale: isOpenForSale(s, now),
+  isOpenForSale: s.isOpenForSale(now),
   movie: s.movie,
   cinema: { id: s.room.cinema.id, name: s.room.cinema.name },
   room: { id: s.room.id, name: s.room.name },
@@ -84,7 +74,7 @@ export async function listShowtimesByMovie({ movieId, date, cityId }) {
     const groups = byCinema.get(cinema.id).groups;
     const key = `${s.format}|${s.audio}`;
     if (!groups.has(key)) groups.set(key, { format: s.format, audio: s.audio, showtimes: [] });
-    groups.get(key).showtimes.push({ id: s.id, startTime: s.startTime, isOpenForSale: isOpenForSale(s, now) });
+    groups.get(key).showtimes.push({ id: s.id, startTime: s.startTime, isOpenForSale: s.isOpenForSale(now) });
   }
   return {
     date,
@@ -122,7 +112,7 @@ export async function loadShowtime({ showtimeId, withDetail = false }) {
  */
 export async function getOpenShowtime({ showtimeId, now = new Date() }) {
   const showtime = await loadShowtime({ showtimeId, withDetail: true }); // kèm phòng / rạp để chặn phòng ngưng, rạp tắt
-  if (!isOpenForSale(showtime, now)) throw new AppError('SHOWTIME_CLOSED');
+  if (!showtime.isOpenForSale(now)) throw new AppError('SHOWTIME_CLOSED');
   return showtime;
 }
 
@@ -130,15 +120,11 @@ export async function getOpenShowtime({ showtimeId, now = new Date() }) {
 // QUẢN TRỊ SUẤT CHIẾU (ADMIN) — tạo / sửa / hủy suất, chặn trùng giờ trong cùng phòng.
 // =============================================================================================
 
-const CLEANUP_MS = 15 * 60_000; // thời gian dọn phòng cộng vào endTime (04-api-contract mục 2.7)
-
 const toAdminShowtime = (s) => ({
   id: s.id, startTime: s.startTime, endTime: s.endTime, format: s.format, audio: s.audio,
   basePrice: s.basePrice, status: s.status, movie: s.movie,
   cinema: s.room.cinema, room: { id: s.room.id, name: s.room.name },
 });
-
-const computeEnd = (startTime, durationMin) => new Date(startTime.getTime() + durationMin * 60_000 + CLEANUP_MS);
 
 /**
  * Có suất khác (chưa hủy) trong CÙNG PHÒNG bị chồng lấn thời gian không? Hai khoảng [s1,e1) và [s2,e2) chồng nhau
@@ -194,9 +180,9 @@ export async function createShowtime({ movieId, roomId, startTime, format, audio
     roomService.getRoomById(roomId),
   ]);
   if (!movie) throw new AppError('NOT_FOUND', { message: 'Không tìm thấy phim.' });
-  if (!room || !room.isActive) throw new AppError('NOT_FOUND', { message: 'Không tìm thấy phòng chiếu.' });
+  if (!room?.isUsable()) throw new AppError('NOT_FOUND', { message: 'Không tìm thấy phòng chiếu.' });
 
-  const endTime = computeEnd(startTime, movie.durationMin);
+  const endTime = movie.calcEndTime(startTime);
   const price = basePrice ?? (await getBasePrice({ format, startTime })).basePrice;
 
   const created = await withRoomLock(roomId, async (tx) => {
@@ -209,23 +195,22 @@ export async function createShowtime({ movieId, roomId, startTime, format, audio
 
 export const BULK_LIMIT = 200; // số suất tối đa của một lần tạo hàng loạt
 
-const overlaps = (a, b) => a.startTime < b.endTime && a.endTime > b.startTime; // cùng quy tắc với findOverlapInRoom
-
 /** Xét từng suất theo thứ tự giờ: đã qua / trùng suất đang có / trùng suất đứng trước trong lô / tạo được. */
 function judgeCandidates(candidates, existing, now) {
   const accepted = [];
   return candidates.map((c) => {
     if (c.startTime <= now) return { ...c, result: 'PAST', conflict: null };
-    const clash = existing.find((e) => overlaps(c, e));
+    const slot = new Showtime({ startTime: c.startTime, endTime: c.endTime }); // khoảng thời gian của ứng viên, để gọi overlaps
+    const clash = existing.find((e) => e.overlaps(slot));
     if (clash) {
       const conflict = { showtimeId: clash.id, movieTitle: clash.movie.title, startTime: clash.startTime, endTime: clash.endTime };
       return { ...c, result: 'OVERLAP', conflict };
     }
-    const inBatch = accepted.find((a) => overlaps(c, a));
+    const inBatch = accepted.find((a) => a.overlaps(slot));
     if (inBatch) {
       return { ...c, result: 'BATCH_OVERLAP', conflict: { showtimeId: null, movieTitle: null, startTime: inBatch.startTime, endTime: inBatch.endTime } };
     }
-    accepted.push(c);
+    accepted.push(slot);
     return { ...c, result: 'OK', conflict: null };
   });
 }
@@ -244,7 +229,7 @@ export async function createShowtimesBulk({ movieId, roomId, dates, times, forma
   if (days.length * hours.length > BULK_LIMIT) throw fieldError('dates', `Mỗi lần tạo tối đa ${BULK_LIMIT} suất.`);
   const [movie, room] = await Promise.all([movieService.getMovieById(movieId), roomService.getRoomById(roomId)]);
   if (!movie || movie.status === 'ENDED') throw new AppError('NOT_FOUND', { message: 'Không tìm thấy phim đang hoặc sắp chiếu.' });
-  if (!room || !room.isActive) throw new AppError('NOT_FOUND', { message: 'Không tìm thấy phòng chiếu.' });
+  if (!room?.isUsable()) throw new AppError('NOT_FOUND', { message: 'Không tìm thấy phòng chiếu.' });
 
   const candidates = [];
   for (const date of days) {
@@ -253,7 +238,7 @@ export async function createShowtimesBulk({ movieId, roomId, dates, times, forma
     const price = basePrice ?? (await getBasePrice({ format, startTime: new Date(from.getTime() + 12 * 3600_000) })).basePrice;
     for (const time of hours) {
       const startTime = new Date(from.getTime() + minutesOf(time) * 60_000);
-      candidates.push({ date, time, startTime, endTime: computeEnd(startTime, movie.durationMin), basePrice: price });
+      candidates.push({ date, time, startTime, endTime: movie.calcEndTime(startTime), basePrice: price });
     }
   }
   const span = { roomId, from: candidates[0].startTime, to: candidates.at(-1).endTime };
@@ -298,9 +283,9 @@ export async function updateShowtime({ showtimeId, ...changes }) {
   if (!movie) throw new AppError('NOT_FOUND', { message: 'Không tìm thấy phim.' });
   if (next.roomId !== current.roomId) {
     const room = await roomService.getRoomById(next.roomId);
-    if (!room || !room.isActive) throw new AppError('NOT_FOUND', { message: 'Không tìm thấy phòng chiếu.' });
+    if (!room?.isUsable()) throw new AppError('NOT_FOUND', { message: 'Không tìm thấy phòng chiếu.' });
   }
-  const endTime = computeEnd(next.startTime, movie.durationMin);
+  const endTime = movie.calcEndTime(next.startTime);
   const repriced = changes.startTime || changes.format; // đổi giờ hoặc định dạng => giá gốc có thể đổi theo
   const basePrice = changes.basePrice
     ?? (repriced ? (await getBasePrice({ format: next.format, startTime: next.startTime })).basePrice : current.basePrice);
@@ -378,7 +363,7 @@ export async function listShowtimesByCinema({ cinemaId, date }) {
     const { groups } = byMovie.get(s.movie.id);
     const key = `${s.format}|${s.audio}`;
     if (!groups.has(key)) groups.set(key, { format: s.format, audio: s.audio, showtimes: [] });
-    groups.get(key).showtimes.push({ id: s.id, startTime: s.startTime, isOpenForSale: isOpenForSale(s, now) });
+    groups.get(key).showtimes.push({ id: s.id, startTime: s.startTime, isOpenForSale: s.isOpenForSale(now) });
   }
   return {
     date,
@@ -416,7 +401,7 @@ export async function findShowtimes({ date, movieId, cinemaId, cityId, cityName,
   const rows = await searchOpenShowtimes({ from, to, movieId, format, cinemaId, cityIds });
 
   const open = rows.filter((s) => {
-    if (!isOpenForSale(s, now)) return false;
+    if (!s.isOpenForSale(now)) return false;
     const local = toVnClock(s.startTime);
     const minutes = local.getUTCHours() * 60 + local.getUTCMinutes();
     return (!timeFrom || minutes >= minutesOf(timeFrom)) && (!timeTo || minutes <= minutesOf(timeTo));
@@ -453,37 +438,40 @@ export async function findShowtimes({ date, movieId, cinemaId, cityId, cityName,
 // Tham số cuối `db = prisma`: truyền `tx` khi chạy trong transaction. Lỗi CSDL (vd P2002) đi xuyên ra cho hàm nghiệp vụ xử lý.
 // =============================================================================================
 
+/** Tạo thực thể Showtime từ dòng Prisma (giữ nguyên `null`). */
+const toShowtime = (row) => (row ? new Showtime(row) : row);
+
 /**
  * @returns {Promise<ShowtimeWithDetail|null>} suất kèm phim + phòng + rạp
  * @internal
  */
-export const getShowtimeDetail = (showtimeId, db = prisma) => db.showtime.findUnique({ where: { id: showtimeId }, include: SHOWTIME_INCLUDE });
+export const getShowtimeDetail = async (showtimeId, db = prisma) => toShowtime(await db.showtime.findUnique({ where: { id: showtimeId }, include: SHOWTIME_INCLUDE }));
 
 /**
  * Suất kèm bản ghi phim (cho sửa suất).
  * @internal
  */
-export const getShowtimeWithMovie = (showtimeId, db = prisma) => db.showtime.findUnique({ where: { id: showtimeId }, include: { movie: true } });
+export const getShowtimeWithMovie = async (showtimeId, db = prisma) => toShowtime(await db.showtime.findUnique({ where: { id: showtimeId }, include: { movie: true } }));
 
 /**
  * Chỉ phòng + trạng thái (cho hủy suất). @returns {Promise<{ roomId: string, status: string }|null>}
  * @internal
  */
-export const getShowtimeRoomAndStatus = (showtimeId, db = prisma) =>
-  db.showtime.findUnique({ where: { id: showtimeId }, select: { roomId: true, status: true } });
+export const getShowtimeRoomAndStatus = async (showtimeId, db = prisma) =>
+  toShowtime(await db.showtime.findUnique({ where: { id: showtimeId }, select: { roomId: true, status: true } }));
 
 /**
  * Suất theo `ADMIN_SELECT`.
  * @internal
  */
-export const getAdminShowtime = (showtimeId, db = prisma) => db.showtime.findUnique({ where: { id: showtimeId }, select: ADMIN_SELECT });
+export const getAdminShowtime = async (showtimeId, db = prisma) => toShowtime(await db.showtime.findUnique({ where: { id: showtimeId }, select: ADMIN_SELECT }));
 
 /**
  * Các suất OPEN của MỘT PHIM trong khoảng [from, to) ở các rạp đang hoạt động của một thành phố, sắp theo giờ.
  * @internal
  */
-export const listOpenShowtimesOfMovie = ({ movieId, from, to, cityId }, db = prisma) =>
-  db.showtime.findMany({
+export const listOpenShowtimesOfMovie = async ({ movieId, from, to, cityId }, db = prisma) =>
+  (await db.showtime.findMany({
     where: {
       movieId,
       status: 'OPEN',
@@ -495,29 +483,29 @@ export const listOpenShowtimesOfMovie = ({ movieId, from, to, cityId }, db = pri
       id: true, startTime: true, format: true, audio: true, status: true,
       room: { select: { cinema: { select: { id: true, name: true, address: true } } } },
     },
-  });
+  })).map(toShowtime);
 
 /**
  * Các suất OPEN của MỘT RẠP trong khoảng [from, to), kèm phim, sắp theo giờ.
  * @internal
  */
-export const listOpenShowtimesOfCinema = ({ cinemaId, from, to }, db = prisma) =>
-  db.showtime.findMany({
+export const listOpenShowtimesOfCinema = async ({ cinemaId, from, to }, db = prisma) =>
+  (await db.showtime.findMany({
     where: { status: 'OPEN', startTime: { gte: from, lt: to }, room: { cinemaId, isActive: true } },
     orderBy: { startTime: 'asc' },
     select: {
       id: true, startTime: true, format: true, audio: true, status: true,
       movie: { select: { id: true, title: true, slug: true, ageRating: true, posterUrl: true, durationMin: true } },
     },
-  });
+  })).map(toShowtime);
 
 /**
  * Tìm các suất OPEN trong khoảng [from, to) theo nhiều điều kiện tùy chọn, dạng dữ liệu phẳng (cho trợ lý AI).
  * @internal
  * @param {{ from: Date, to: Date, movieId?: string, format?: string, cinemaId?: string, cityIds?: string[] }} filter
  */
-export const searchOpenShowtimes = ({ from, to, movieId, format, cinemaId, cityIds }, db = prisma) =>
-  db.showtime.findMany({
+export const searchOpenShowtimes = async ({ from, to, movieId, format, cinemaId, cityIds }, db = prisma) =>
+  (await db.showtime.findMany({
     where: {
       status: 'OPEN',
       startTime: { gte: from, lt: to },
@@ -531,7 +519,7 @@ export const searchOpenShowtimes = ({ from, to, movieId, format, cinemaId, cityI
       movie: { select: { id: true, title: true } },
       room: { select: { cinema: { select: { id: true, name: true } } } },
     },
-  });
+  })).map(toShowtime);
 
 /**
  * Id các suất OPEN chưa bắt đầu của một phòng.
@@ -554,8 +542,8 @@ export const countAdminShowtimes = (filter, db = prisma) => db.showtime.count({ 
  * @param {{ roomId?: string, cinemaId?: string, from?: Date, to?: Date }} filter @param {{ skip: number, take: number }} page
  * @internal
  */
-export const findAdminShowtimes = (filter, { skip, take }, db = prisma) =>
-  db.showtime.findMany({ where: adminWhere(filter), orderBy: { startTime: 'asc' }, skip, take, select: ADMIN_SELECT });
+export const findAdminShowtimes = async (filter, { skip, take }, db = prisma) =>
+  (await db.showtime.findMany({ where: adminWhere(filter), orderBy: { startTime: 'asc' }, skip, take, select: ADMIN_SELECT })).map(toShowtime);
 
 /**
  * Có suất khác (chưa hủy) trong CÙNG PHÒNG chồng lấn thời gian không? Hai khoảng [s1,e1) và [s2,e2) chồng nhau khi
@@ -563,32 +551,32 @@ export const findAdminShowtimes = (filter, { skip, take }, db = prisma) =>
  * @internal
  * @returns {Promise<{ id: string }|null>} suất đang xung đột (nếu có)
  */
-export const findOverlapInRoom = ({ roomId, startTime, endTime, excludeId }, db = prisma) =>
-  db.showtime.findFirst({
+export const findOverlapInRoom = async ({ roomId, startTime, endTime, excludeId }, db = prisma) =>
+  toShowtime(await db.showtime.findFirst({
     where: {
       roomId, status: 'OPEN', startTime: { lt: endTime }, endTime: { gt: startTime },
       ...(excludeId && { id: { not: excludeId } }),
     },
     select: { id: true },
-  });
+  }));
 
 /**
  * Thêm suất. @returns {Promise<object>} theo `ADMIN_SELECT` (xem `AdminShowtime`, trước khi `toAdminShowtime` đổi dạng)
  * @internal
  */
-export const insertShowtime = ({ movieId, roomId, startTime, endTime, format, audio, basePrice }, db = prisma) =>
-  db.showtime.create({ data: { movieId, roomId, startTime, endTime, format, audio, basePrice }, select: ADMIN_SELECT });
+export const insertShowtime = async ({ movieId, roomId, startTime, endTime, format, audio, basePrice }, db = prisma) =>
+  toShowtime(await db.showtime.create({ data: { movieId, roomId, startTime, endTime, format, audio, basePrice }, select: ADMIN_SELECT }));
 
 /**
  * Các suất chưa hủy của một phòng chạm vào khoảng [from, to) — để xét trùng cho cả một lô.
  * @internal
  */
-export const findOpenShowtimesInRoom = ({ roomId, from, to }, db = prisma) =>
-  db.showtime.findMany({
+export const findOpenShowtimesInRoom = async ({ roomId, from, to }, db = prisma) =>
+  (await db.showtime.findMany({
     where: { roomId, status: 'OPEN', startTime: { lt: to }, endTime: { gt: from } },
     orderBy: { startTime: 'asc' },
     select: { id: true, startTime: true, endTime: true, movie: { select: { title: true } } },
-  });
+  })).map(toShowtime);
 
 /** Thêm nhiều suất trong một câu lệnh. @internal */
 export const insertShowtimes = (rows, db = prisma) => db.showtime.createMany({ data: rows });
@@ -597,14 +585,14 @@ export const insertShowtimes = (rows, db = prisma) => db.showtime.createMany({ d
  * Cập nhật suất (service quyết định trường nào đổi). @returns {Promise<object>} theo `ADMIN_SELECT`
  * @internal
  */
-export const updateShowtimeById = (showtimeId, data, db = prisma) =>
-  db.showtime.update({ where: { id: showtimeId }, data, select: ADMIN_SELECT });
+export const updateShowtimeById = async (showtimeId, data, db = prisma) =>
+  toShowtime(await db.showtime.update({ where: { id: showtimeId }, data, select: ADMIN_SELECT }));
 
 /**
  * @returns {Promise<Showtime|null>} Showtime thô (không kèm quan hệ)
  * @internal
  */
-export const getShowtimeById = (showtimeId, db = prisma) => db.showtime.findUnique({ where: { id: showtimeId } });
+export const getShowtimeById = async (showtimeId, db = prisma) => toShowtime(await db.showtime.findUnique({ where: { id: showtimeId } }));
 
 /**
  * Khóa tư vấn (advisory lock) theo phòng, tự nhả khi transaction kết thúc. Xếp hàng các thao tác thêm / sửa / hủy suất chiếu

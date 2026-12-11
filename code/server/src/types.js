@@ -123,8 +123,8 @@ export {};
  */
 
 /**
- * Bảng phụ thu theo loại ghế, ví dụ { STANDARD: 0, VIP: 15000, COUPLE: 20000 }.
- * @typedef {Record<'STANDARD'|'VIP'|'COUPLE', number>} SurchargeTable
+ * Bảng phụ thu theo loại ghế: loại ghế -> thực thể SeatTypeSurcharge (`table.VIP.surcharge` = 15000).
+ * @typedef {Record<'STANDARD'|'VIP'|'COUPLE', import('./entities/seatTypeSurcharge.entity.js').SeatTypeSurcharge>} SurchargeTable
  */
 
 /**
