@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMovies } from '@/hooks/useMovies';
+import { apiStatusToUrl } from '@/lib/movies';
 import MovieCard, { MovieCardSkeleton } from '@/components/movie/MovieCard';
 import BannerSlider from '@/components/movie/BannerSlider';
 import EmptyState from '@/components/ui/EmptyState';
@@ -33,7 +34,7 @@ export default function HomePage() {
               </button>
             ))}
           </div>
-          <Link to={`/movies?status=${status}`} className="text-sm font-medium text-brand-400 hover:text-brand-500">Xem tất cả →</Link>
+          <Link to={`/movies?status=${apiStatusToUrl(status)}`} className="text-sm font-medium text-brand-400 hover:text-brand-500">Xem tất cả →</Link>
         </div>
 
         {isError ? (
