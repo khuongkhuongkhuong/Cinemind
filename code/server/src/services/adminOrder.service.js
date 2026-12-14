@@ -1,5 +1,6 @@
 import { prisma } from '../config/prisma.js';
 import { AppError } from '../utils/AppError.js';
+import { escapeLike } from '../lib/text.js';
 import { buildMeta, toSkipTake } from '../utils/pagination.js';
 import { orderInclude } from './order.service.js';
 import { Order } from '../entities/index.js';
@@ -19,9 +20,9 @@ export async function listAdminOrders({ status, from, to, q, page, pageSize }) {
     }),
     ...(keyword && {
       OR: [
-        { code: { contains: keyword.toUpperCase() } },
-        { user: { email: { contains: keyword, mode: 'insensitive' } } },
-        { user: { fullName: { contains: keyword, mode: 'insensitive' } } },
+        { code: { contains: escapeLike(keyword.toUpperCase()) } },
+        { user: { email: { contains: escapeLike(keyword), mode: 'insensitive' } } },
+        { user: { fullName: { contains: escapeLike(keyword), mode: 'insensitive' } } },
       ],
     }),
   };

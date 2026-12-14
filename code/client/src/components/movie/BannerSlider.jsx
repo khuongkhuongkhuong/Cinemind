@@ -24,7 +24,7 @@ function Slide({ banner }) {
         {!broken && banner.imageUrl && (
           <img src={banner.imageUrl} alt="" onError={() => setBroken(true)} className="absolute inset-0 h-full w-full object-cover" />
         )}
-        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-4 pt-12 sm:p-6">
+        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-14 pb-4 pt-12 sm:p-6">
           <p className="text-lg font-bold text-white sm:text-2xl">{banner.title}</p>
         </div>
       </div>

@@ -1,6 +1,6 @@
 import { prisma } from '../config/prisma.js';
 import { AppError } from '../utils/AppError.js';
-import { removeAccents } from '../lib/text.js';
+import { escapeLike, removeAccents } from '../lib/text.js';
 import { buildMeta, toSkipTake } from '../utils/pagination.js';
 
 export const genreSelect = { genres: { select: { genre: { select: { id: true, name: true } } } } };
@@ -45,7 +45,7 @@ export async function listMovies({ status, q, genreId, page, pageSize }) {
     ...(status && { status }),
     ...(genreId && { genres: { some: { genreId } } }),
     // searchKey đã là tên không dấu chữ thường -> chuẩn hóa từ khóa rồi tìm chuỗi con
-    ...(q && { searchKey: { contains: removeAccents(q.trim()) } }),
+    ...(q && { searchKey: { contains: escapeLike(removeAccents(q.trim())) } }),
   };
   const [total, rows] = await Promise.all([
     prisma.movie.count({ where }),
@@ -149,7 +149,7 @@ export async function searchMovies({ query, status, genre, limit = 10 } = {}) {
     where: {
       ...(status && { status }),
       ...(genreIds && { genres: { some: { genreId: { in: genreIds } } } }),
-      ...(query && { searchKey: { contains: removeAccents(query.trim()) } }),
+      ...(query && { searchKey: { contains: escapeLike(removeAccents(query.trim())) } }),
     },
     orderBy: [{ releaseDate: 'desc' }, { title: 'asc' }],
     take: Math.min(Math.max(1, limit), 20),

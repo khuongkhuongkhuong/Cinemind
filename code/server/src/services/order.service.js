@@ -70,6 +70,10 @@ function runHoldTransaction({ userId, showtime, seats, priced, source }) {
   const priceBySeat = new Map(priced.seats.map((p) => [p.id, p.price]));
 
   return runInTransaction(async (tx) => {
+    // 0. BR-03: xếp hàng các lần giữ của CÙNG một user. Không có khóa này thì nhiều request song song đều thấy
+    //    "chưa có đơn cũ" và mỗi request tạo thêm một đơn (một tài khoản ôm được gần hết phòng).
+    await lockUserOrders(userId, tx);
+
     // 1. BR-03: hủy đơn PENDING còn hạn của chính user này + nhả vé của nó.
     //    Chỉ đơn CÒN HẠN: đơn đã quá hạn để cron chuyển EXPIRED, vì thanh toán đến muộn vẫn phải xử lý được (BR-31).
     //    Nằm TRONG transaction => nếu lần giữ mới thất bại thì rollback, đơn cũ vẫn còn nguyên.
@@ -514,6 +518,12 @@ export const checkInIfNotUsed = async ({ orderId, staffId, now }, db = prisma) =
     where: { id: orderId, status: 'PAID', checkedInAt: null },
     data: { checkedInAt: now, checkedInById: staffId },
   })).count;
+
+/**
+ * Khóa theo user đến hết transaction (advisory lock của PostgreSQL), để việc "hủy đơn cũ rồi tạo đơn mới" không chạy chồng nhau.
+ * @internal
+ */
+export const lockUserOrders = (userId, db = prisma) => db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`order-user:${userId}`}))`;
 
 /**
  * Id các đơn PENDING CÒN HẠN của một user (BR-03: tạo đơn mới thì hủy các đơn này). @returns {Promise<string[]>}
