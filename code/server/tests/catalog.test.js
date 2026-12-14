@@ -74,3 +74,11 @@ test('GET /cinemas?cityId chỉ trả rạp của thành phố đó', async () =
   assert.deepEqual(r.json.data.filter((c) => c.name.startsWith('Cinemind')).map((c) => c.name).sort(), expected.sort());
   assert.ok(r.json.data.every((c) => c.cityId === hanoi.id)); // dù có rạp tạm, mọi rạp trả về đều đúng thành phố
 });
+
+test('tìm kiếm: "%" và "_" là ký tự thường, không phải ký tự đại diện của LIKE', async () => {
+  for (const q of ['%', '_']) {
+    const r = await get(`/movies?q=${encodeURIComponent(q)}&pageSize=100`);
+    assert.equal(r.status, 200);
+    assert.ok(r.json.data.every((m) => m.title.includes(q)), `q=${q} trả ${r.json.data.length} phim`);
+  }
+});

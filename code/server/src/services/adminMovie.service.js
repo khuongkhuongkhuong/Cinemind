@@ -1,6 +1,6 @@
 import { prisma } from '../config/prisma.js';
 import { AppError } from '../utils/AppError.js';
-import { removeAccents, slugify } from '../lib/text.js';
+import { escapeLike, removeAccents, slugify } from '../lib/text.js';
 import { buildMeta, toSkipTake } from '../utils/pagination.js';
 import { genreSelect, toDetail, toSummary } from './catalog.service.js';
 
@@ -29,7 +29,7 @@ async function loadDetail(db, movieId) {
 export async function listAdminMovies({ q, status, page, pageSize }) {
   const where = {
     ...(status && { status }),
-    ...(q?.trim() && { searchKey: { contains: removeAccents(q.trim()) } }),
+    ...(q?.trim() && { searchKey: { contains: escapeLike(removeAccents(q.trim())) } }),
   };
   const [total, rows] = await Promise.all([
     prisma.movie.count({ where }),

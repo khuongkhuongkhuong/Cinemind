@@ -1,6 +1,7 @@
 import { prisma } from '../config/prisma.js';
 import { AppError } from '../utils/AppError.js';
 import { hashPassword } from '../lib/password.js';
+import { escapeLike } from '../lib/text.js';
 import { buildMeta, toSkipTake } from '../utils/pagination.js';
 
 const userSelect = { id: true, email: true, fullName: true, phone: true, role: true, points: true, isActive: true, createdAt: true };
@@ -16,8 +17,8 @@ export async function listUsers({ q, role, page, pageSize }) {
     ...(role && { role }),
     ...(keyword && {
       OR: [
-        { email: { contains: keyword, mode: 'insensitive' } },
-        { fullName: { contains: keyword, mode: 'insensitive' } },
+        { email: { contains: escapeLike(keyword), mode: 'insensitive' } },
+        { fullName: { contains: escapeLike(keyword), mode: 'insensitive' } },
       ],
     }),
   };
