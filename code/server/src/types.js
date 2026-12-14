@@ -40,7 +40,7 @@ export {};
  */
 
 /**
- * Order đọc kèm vé (mỗi vé có suất), combo và khuyến mãi (`ORDER_INCLUDE` của order.service) — đầu vào của `toOrderDto`.
+ * Order đọc kèm vé (mỗi vé có suất), combo và khuyến mãi (`ORDER_INCLUDE` của order.service) — đầu vào của `new Order(row).toDto()`.
  * @typedef {Order & {
  *   tickets: Array<Ticket & { showtime: { id: string, startTime: Date, status: string, format: string, audio: string,
  *     movie: { title: string, ageRating: string, posterUrl: string|null }, room: { name: string, cinema: { name: string } } } }>,
@@ -123,8 +123,8 @@ export {};
  */
 
 /**
- * Bảng phụ thu theo loại ghế, ví dụ { STANDARD: 0, VIP: 15000, COUPLE: 20000 }.
- * @typedef {Record<'STANDARD'|'VIP'|'COUPLE', number>} SurchargeTable
+ * Bảng phụ thu theo loại ghế: loại ghế -> thực thể SeatTypeSurcharge (`table.VIP.surcharge` = 15000).
+ * @typedef {Record<'STANDARD'|'VIP'|'COUPLE', import('./entities/seatTypeSurcharge.entity.js').SeatTypeSurcharge>} SurchargeTable
  */
 
 /**
@@ -143,7 +143,7 @@ export {};
  */
 
 /**
- * Đơn hàng theo hợp đồng API mục 3.4 (`order.toOrderDto`) — "Order DTO". Suất của đơn lấy qua vé.
+ * Đơn hàng theo hợp đồng API mục 3.4 (`Order.toDto()` của entities/order.entity.js) — "Order DTO". Suất của đơn lấy qua vé.
  * @typedef {object} OrderDto
  * @property {string} id
  * @property {string} code Mã đơn / mã vé
@@ -234,19 +234,12 @@ export {};
  * @property {'PENDING'|'SUCCESS'|'FAILED'} paymentStatus
  */
 
-/**
- * Chủ đơn và trạng thái đơn (`order.getOrderStatus`).
- * @typedef {object} OrderStatusInfo
- * @property {string} userId
- * @property {string} status
- */
-
 // ---------------------------------------------------------------------------------------------
 // 4. Soát vé (docs/04 mục 3.8)
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Vé có vào rạp được không (`order.evaluateCheckIn`, hàm thuần).
+ * Vé có vào rạp được không (`Order.evaluateCheckIn(now)`, hàm thuần của entity).
  * @typedef {{ canCheckIn: true } | { canCheckIn: false, reason: 'NOT_PAID'|'ALREADY_USED'|'SHOWTIME_CANCELLED'|'TOO_EARLY'|'TOO_LATE' }} CheckInVerdict
  */
 
@@ -310,7 +303,7 @@ export {};
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Suất chiếu cho trang quản trị (`showtime.toAdminShowtime`, từ `ADMIN_SELECT`).
+ * Suất chiếu cho trang quản trị (`Showtime.toAdminDto()`, từ `ADMIN_SELECT`).
  * @typedef {object} AdminShowtime
  * @property {string} id
  * @property {Date} startTime

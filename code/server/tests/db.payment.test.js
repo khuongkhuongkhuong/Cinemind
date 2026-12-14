@@ -44,9 +44,10 @@ after(async () => {
 
 // Vé RELEASED (không chiếm ghế): test này chỉ kiểm câu lệnh của payment / order; việc chiếm / bán ghế kiểm ở dao.ticket.test.js.
 const mkOrder = async (who, labels = ['A1'], extra = {}) => {
-  const o = await orderSvc.insertOrder({
+  const id = await orderSvc.insertOrder({
     code: `DP${RUN}${process.pid}${n++}`.slice(-10), userId: who.id, source: 'WEB', expiresAt: future(), seatTotal: 100_000, total: 100_000, ...extra,
   });
+  const o = await prisma.order.findUnique({ where: { id } });
   await prisma.ticket.createMany({
     data: labels.map((l) => ({ orderId: o.id, showtimeId: showtime.id, seatId: seatId(l), seatLabel: l, seatType: 'STANDARD', price: 50_000, status: 'RELEASED' })),
   });
@@ -125,7 +126,8 @@ test('⭐ recordUsage / addPoints: cộng NGUYÊN TỬ — 10 lần song song c�
   const promo = await prisma.promotion.create({
     data: { code: `TDP${RUN}`, name: 'Test', discountType: 'FIXED', discountValue: 1000, startAt: new Date(Date.now() - DAY), endAt: new Date(Date.now() + DAY) },
   });
-  await Promise.all(Array.from({ length: 10 }, () => promotionSvc.recordUsage(promo.id)));
+  const counts = await Promise.all(Array.from({ length: 10 }, () => promotionSvc.recordUsage(promo.id)));
+  assert.deepEqual(counts, Array(10).fill(1)); // trả số dòng đã cập nhật
   assert.equal((await prisma.promotion.findUnique({ where: { id: promo.id } })).usedCount, 10);
 
   await Promise.all(Array.from({ length: 10 }, () => userSvc.addPoints({ userId: user.id, points: 3 })));

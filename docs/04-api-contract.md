@@ -1,6 +1,6 @@
 # 04 — Hợp đồng API (API Contract)
 
-> Phiên bản: 1.28 — cập nhật 26/11/2026 (xem mục 6) · Hệ thống: **Cinemind**
+> Phiên bản: 1.33 — cập nhật 14/12/2026 (xem mục 6) · Hệ thống: **Cinemind**
 > Đây là **bản cam kết** giữa Backend (Người A) và Frontend (Người B). Muốn đổi bất kỳ điều gì: thống nhất với người kia → sửa file này **trước** → rồi mới sửa code.
 
 ## 1. Quy ước chung
@@ -194,6 +194,8 @@
 Mọi endpoint danh sách admin trả `meta` phân trang; tạo mới trả `201`; xóa thành công trả `204`.
 
 **Rạp & phòng (v1.19, chỉ đọc):** `GET /admin/cinemas` trả `[{ id, name, address, phone, isActive, city: { id, name }, rooms: [{ id, name, isActive, seatCount }] }]` (gồm cả rạp / phòng đã tắt) để chọn phòng khi tạo suất chiếu. `GET /admin/rooms/:id/seats` trả `{ room: { id, name, cinema: { id, name } }, rows[], seats: [{ id, row, number, label, type, pairCode, isActive }] }` — sơ đồ ghế **vật lý** (không có trạng thái đặt chỗ hay giá; chúng thuộc về từng suất chiếu). 
+
+`phone` của **rạp** (v1.33): tùy chọn, 10 **hoặc 11** chữ số bắt đầu bằng 0 (số máy bàn rạp như `02838000001` có 11 chữ số). Số của người dùng / nhân viên vẫn đúng 10 chữ số.
 
 **Quản lý phòng chiếu (v1.29, FR-32a):** cả ba trả (hoặc tác động lên) phòng dạng `{ id, name, isActive, seatCount }`.
 - `POST /admin/cinemas/:id/rooms` `{ name, template }` → `201`. `name` 1–30 ký tự, duy nhất trong rạp. `template` ∈ `SMALL` (6 hàng × 10 ghế = 60) · `MEDIUM` (8 × 12 = 96, giống dữ liệu mẫu) · `LARGE` (10 × 14 = 140); hàng cuối là ghế đôi, các hàng đầu ghế thường, còn lại VIP (SMALL: 2 hàng thường; MEDIUM, LARGE: 3). Phòng và ghế được tạo trong **một transaction**. Rạp không tồn tại → `404`; trùng tên → `400 VALIDATION_ERROR` (`details.fields.name`).
@@ -526,7 +528,7 @@ flowchart LR
 | `routes/` | Khai báo method + path, gắn middleware (`requireAuth`, `requireRole`, `validate`) | Viết logic |
 | `controllers/` | Lấy `req.params / body / query / user`, gọi **một** hàm service, trả `res` theo định dạng chuẩn | Import Prisma; tính toán nghiệp vụ |
 | `services/` | Logic nghiệp vụ, mở transaction (qua `runInTransaction` của `config/prisma.js`), kiểm tra luật BR; **truy vấn bảng của chính thực thể mình** bằng các hàm nội bộ `@internal` (v1.26); nhận **tham số thuần** (`userId`, `showtimeId`…), trả **object thuần**, lỗi thì `throw new AppError(code)` | Đụng tới `req`, `res`, cookie, header; truy vấn bảng của **thực thể khác** (phải gọi service phụ trách); để file khác import hàm `@internal` |
-| `entity` (mô hình Prisma) | Chỉ **chứa dữ liệu** (các cột của bảng) | Có hàm truy vấn CSDL — mọi truy vấn nằm ở hàm `@internal` của service thực thể đó |
+| `entities/` (lớp thực thể, v1.32) | **Dữ liệu** (các cột của bảng) + **hàm nghiệp vụ thuần** tính trên chính dữ liệu đó (`showtime.isOpenForSale(now)`, `seat.getLabel()`…). Hàm khởi tạo nhận một object; quan hệ lồng cũng được tạo thành thực thể | Truy vấn CSDL; import Prisma / service / `lib`; đọc hay ghi thứ gì ngoài chính đối tượng và tham số. Được `throw new AppError(...)` khi luật nghiệp vụ bị vi phạm |
 | `lib/` | Tiện ích kỹ thuật không chứa luật nghiệp vụ | Truy cập DB |
 
 **Quy ước truy vấn trong service (v1.26 — bỏ tầng `dao/` theo nhận xét GVHD tuần 9: "đã dùng Service rồi thì thôi đừng dùng DAO nữa"):**
@@ -722,3 +724,5 @@ Bên trong mỗi phía, chia **theo nhóm chức năng** (mỗi nhóm một file
 | 27/11/2026 | 1.29 | Mục 2.7, 5.2: quản lý phòng chiếu (`POST /admin/cinemas/:id/rooms`, `PUT` / `DELETE /admin/rooms/:id`, FR-32a); phòng ngưng hoặc rạp tắt thì suất đóng bán. Chỉ thêm endpoint, không phá client cũ | Người A + B |
 | 27/11/2026 | 1.30 | Mục 2.7: `GET /admin/orders/:id` thêm `createdAt` (trang chi tiết đơn cần hiển thị; thiếu trường này làm trang quản trị lỗi). Chỉ thêm trường | Người A + B |
 | 27/11/2026 | 1.31 | Mục 1.2, 2.1, 5.2: xác minh email và quên mật khẩu (4 endpoint `/auth/...`, mã `EMAIL_NOT_VERIFIED`, `CODE_INVALID`, `user.emailVerified`, `emailCode.service`). `POST /orders` thêm lỗi `EMAIL_NOT_VERIFIED` | Người A + B |
+| 11/12/2026 | 1.32 | Mục 5.2: thêm thư mục `server/src/entities/` — lớp thực thể (Showtime, Movie, Room, Seat, Ticket, SeatTypeSurcharge, PriceRule… làm theo đợt) có hàm nghiệp vụ thuần; service tạo đối tượng thực thể ngay trong hàm truy vấn của mình và gọi hàm của thực thể thay cho hàm tính toán cũ (theo nhận xét GVHD về biểu đồ tuần tự: "lớp này phải thực hiện hàm nào đó"). Không đổi endpoint, request, response, mã lỗi | Theo YeuCau_Code_LopThucThe |
+| 14/12/2026 | 1.33 | Mục 2.7: `phone` của rạp nhận 10 hoặc 11 chữ số (trước chỉ 10, khiến không lưu được rạp có số máy bàn). Chỉ nới quy tắc, không phá client cũ | Người A + B |

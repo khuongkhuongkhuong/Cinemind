@@ -1,5 +1,6 @@
 import { prisma, runInTransaction } from '../config/prisma.js';
 import { AppError } from '../utils/AppError.js';
+import { Room } from '../entities/index.js';
 import { findCinemaById } from './catalog.service.js';
 import * as seatService from './seat.service.js';
 import * as showtimeService from './showtime.service.js';
@@ -19,9 +20,12 @@ function asNameError(err) {
  * Phòng chiếu theo id.
  * @param {string} roomId
  * @param {object} [db]
- * @returns {Promise<object|null>} dòng Room, hoặc `null` nếu không có (người gọi tự kiểm tra `isActive` và chọn lỗi)
+ * @returns {Promise<Room|null>} thực thể Room, hoặc `null` nếu không có (người gọi tự kiểm tra `room.isUsable()` và chọn lỗi)
  */
-export const getRoomById = (roomId, db = prisma) => db.room.findUnique({ where: { id: roomId } });
+export const getRoomById = async (roomId, db = prisma) => {
+  const row = await db.room.findUnique({ where: { id: roomId } });
+  return row && new Room(row);
+};
 
 /**
  * Thêm phòng vào rạp, kèm sơ đồ ghế theo mẫu — tất cả trong một transaction.

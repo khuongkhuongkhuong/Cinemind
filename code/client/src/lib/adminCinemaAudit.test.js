@@ -4,6 +4,10 @@ import { EMPTY_CINEMA, actionLabel, cinemaToBody, cinemaToForm, describeDetails,
 describe('cinema form', () => {
   const good = { ...EMPTY_CINEMA, cityId: 'c1', name: ' Rạp A ', address: '1 Đường X' };
   it('hợp lệ', () => expect(validateCinema(good)).toEqual({}));
+  it('nhận số di động 10 chữ số và số máy bàn 11 chữ số; từ chối 9 và 12 chữ số', () => {
+    for (const phone of ['0912345678', '02838000001']) expect(validateCinema({ ...good, phone })).toEqual({});
+    for (const phone of ['091234567', '028380000012']) expect(Object.keys(validateCinema({ ...good, phone }))).toEqual(['phone']);
+  });
   it('thiếu thành phố / tên / địa chỉ, sđt sai', () => {
     expect(Object.keys(validateCinema({ ...EMPTY_CINEMA, phone: '123' })).sort()).toEqual(['address', 'cityId', 'name', 'phone']);
   });

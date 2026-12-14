@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 
 process.env.NODE_ENV = 'test';
 const { prisma } = await import('../src/config/prisma.js');
-const { lookupForCheckIn: lookupTicket, checkIn, evaluateCheckIn } = await import('../src/services/order.service.js');
+const { lookupForCheckIn: lookupTicket, checkIn } = await import('../src/services/order.service.js');
+const { Order } = await import('../src/entities/index.js');
+const evaluateCheckIn = (order, now) => new Order(order).evaluateCheckIn(now); // hàm thuần của thực thể Order
 const { normalizeTicketCode } = await import('../src/lib/code.js');
 const { default: app } = await import('../src/app.js');
 const { signAccessToken } = await import('../src/lib/jwt.js');

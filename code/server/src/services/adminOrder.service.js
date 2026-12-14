@@ -1,7 +1,8 @@
 import { prisma } from '../config/prisma.js';
 import { AppError } from '../utils/AppError.js';
 import { buildMeta, toSkipTake } from '../utils/pagination.js';
-import { orderInclude, toOrderDto } from './order.service.js';
+import { orderInclude } from './order.service.js';
+import { Order } from '../entities/index.js';
 import { vnDayRange } from './showtime.service.js';
 
 /**
@@ -70,7 +71,7 @@ export async function getAdminOrder({ orderId }) {
     },
   });
   if (!order) throw new AppError('NOT_FOUND', { message: 'Không tìm thấy đơn hàng.' });
-  return { ...toOrderDto(order), createdAt: order.createdAt, user: order.user, payments: order.payments };
+  return { ...new Order(order).toDto(), createdAt: order.createdAt, user: order.user, payments: order.payments };
 }
 
 /**

@@ -1,4 +1,5 @@
 import { prisma, runInTransaction } from '../config/prisma.js';
+import { Payment } from '../entities/index.js';
 import { env } from '../config/env.js';
 import { AppError } from '../utils/AppError.js';
 import { buildPaymentUrl, formatVnpDate, sign, verifySignature } from '../lib/vnpay.js';
@@ -36,7 +37,7 @@ export async function createPayment({ userId, orderId, bankCode, ipAddr = '127.0
     vnp_Version: '2.1.0',
     vnp_Command: 'pay',
     vnp_TmnCode: env.VNP_TMN_CODE,
-    vnp_Amount: payment.amount * 100, // VNPay quy định nhân 100, bỏ phần thập phân
+    vnp_Amount: payment.toVnpAmount(), // VNPay quy định nhân 100
     vnp_CreateDate: formatVnpDate(new Date()),
     vnp_ExpireDate: formatVnpDate(order.expiresAt),
     vnp_CurrCode: 'VND',
@@ -76,10 +77,10 @@ export async function confirmPayment({ query }) {
   // 2. Giao dịch phải tồn tại và số tiền phải khớp CHÍNH XÁC với số server đã ghi (không tin con số nào từ ngoài).
   const payment = await findPaymentByTxnRef(query.vnp_TxnRef ?? '');
   if (!payment || query.vnp_TmnCode !== env.VNP_TMN_CODE) return RSP.notFound;
-  if (Number(query.vnp_Amount) !== payment.amount * 100) return RSP.badAmount;
+  if (!payment.matchesVnpAmount(query.vnp_Amount)) return RSP.badAmount;
 
   // 3. Đã xử lý rồi (VNPay gọi lặp) -> báo "đã xác nhận", không làm gì thêm.
-  if (payment.status !== 'PENDING') return RSP.already;
+  if (!payment.isPending()) return RSP.already;
 
   const rawData = query;
   const succeeded = query.vnp_ResponseCode === '00' && query.vnp_TransactionStatus === '00'; // phải cả hai là 00
@@ -137,8 +138,8 @@ async function confirmInTransaction(tx, payment, query) {
 export async function getPaymentStatus({ userId, txnRef }) {
   const payment = await findPaymentByTxnRef(txnRef);
   const order = payment && (await orderService.getOrderStatus({ orderId: payment.orderId }));
-  if (!payment || !order || order.userId !== userId) throw new AppError('NOT_FOUND');
-  return { orderId: payment.orderId, orderStatus: order.status, paymentStatus: payment.status };
+  if (!payment || !order || !order.isOwnedBy(userId)) throw new AppError('NOT_FOUND');
+  return payment.toStatusDto(order);
 }
 
 /**
@@ -154,7 +155,7 @@ export async function simulateIpn({ txnRef, result }) {
   const ok = result === 'SUCCESS';
   const query = {
     vnp_TmnCode: env.VNP_TMN_CODE,
-    vnp_Amount: String(payment.amount * 100),
+    vnp_Amount: String(payment.toVnpAmount()),
     vnp_BankCode: payment.bankCode ?? 'NCB',
     vnp_TxnRef: txnRef,
     vnp_TransactionNo: String(Date.now()),
@@ -182,13 +183,17 @@ export const countPaymentsOfOrder = (orderId, db = prisma) => db.payment.count({
  * @internal
  * @param {{ orderId: string, txnRef: string, amount: number, bankCode: string|null }} data
  */
-export const insertPayment = ({ orderId, txnRef, amount, bankCode }, db = prisma) => db.payment.create({ data: { orderId, txnRef, amount, bankCode } });
+export const insertPayment = async ({ orderId, txnRef, amount, bankCode }, db = prisma) =>
+  new Payment(await db.payment.create({ data: { orderId, txnRef, amount, bankCode } }));
 
 /**
  * @returns {Promise<Payment|null>} Payment theo mã giao dịch của VNPay (`vnp_TxnRef`)
  * @internal
  */
-export const findPaymentByTxnRef = (txnRef, db = prisma) => db.payment.findUnique({ where: { txnRef } });
+export const findPaymentByTxnRef = async (txnRef, db = prisma) => {
+  const row = await db.payment.findUnique({ where: { txnRef } });
+  return row && new Payment(row);
+};
 
 /**
  * ⭐ Ghi nhận THẤT BẠI NẾU giao dịch còn PENDING — một câu cập nhật có điều kiện.

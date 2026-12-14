@@ -1,8 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { calcSeatPrices, getDayType } from '../src/services/pricing.service.js';
+import { SeatTypeSurcharge } from '../src/entities/index.js';
 
-const surcharges = { STANDARD: 0, VIP: 15000, COUPLE: 20000 };
+const table = (amounts) => Object.fromEntries(Object.entries(amounts).map(([seatType, surcharge]) => [seatType, new SeatTypeSurcharge({ seatType, surcharge })]));
+const surcharges = table({ STANDARD: 0, VIP: 15000, COUPLE: 20000 });
 
 test('ghế thường = giá gốc; VIP = giá gốc + 15.000 (BR-11, BR-13)', () => {
   const { seats, total } = calcSeatPrices({
@@ -31,7 +33,7 @@ test('ghế đôi: cả cặp = giá gốc x 2 + 20.000, mỗi ghế lưu một 
 test('tổng các ghế luôn bằng giá cặp kể cả khi giá cặp lẻ (không mất 1 đồng)', () => {
   const { total } = calcSeatPrices({
     basePrice: 75001,
-    surcharges: { ...surcharges, COUPLE: 21 },
+    surcharges: table({ STANDARD: 0, VIP: 15000, COUPLE: 21 }),
     seats: [
       { id: 'h1', type: 'COUPLE', pairCode: 'H1-2' },
       { id: 'h2', type: 'COUPLE', pairCode: 'H1-2' },

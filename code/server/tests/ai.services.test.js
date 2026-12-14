@@ -208,7 +208,7 @@ test('⭐ suggestSeats: totalPrice KHỚP tổng tiền đơn thật sau holdSea
   const [best] = await suggest({ quantity: 2, seatType: 'VIP' });
   assert.equal(best.seatType, 'VIP');
   const surcharges = await getSurcharges();
-  assert.equal(best.totalPrice, 2 * (80_000 + surcharges.VIP));
+  assert.equal(best.totalPrice, 2 * (80_000 + surcharges.VIP.surcharge));
   const order = await booking.holdSeats({ userId: customer.id, showtimeId: showtime.id, seatIds: best.seatIds, source: 'AI_CHAT' });
   assert.equal(order.total, best.totalPrice);
   assert.equal((await prisma.order.findUnique({ where: { id: order.id } })).source, 'AI_CHAT');
@@ -268,7 +268,7 @@ test('suggestSeats: ghế đôi — theo CẶP liền nhau, cùng pairCode; số
     assert.equal(pair[0], pair[1]);
   }
   const surcharges = await getSurcharges();
-  assert.equal(options[0].totalPrice, 80_000 * 2 + surcharges.COUPLE); // BR-13: giá gốc × 2 + phụ thu đôi (cả cặp)
+  assert.equal(options[0].totalPrice, 80_000 * 2 + surcharges.COUPLE.surcharge); // BR-13: giá gốc × 2 + phụ thu đôi (cả cặp)
   assert.equal((await failErr(suggest({ quantity: 3, seatType: 'COUPLE' }))).code, 'VALIDATION_ERROR');
 
   await occupy(['D1'], 'held'); // một nửa cặp bị chiếm -> cả cặp D1-2 không dùng được
