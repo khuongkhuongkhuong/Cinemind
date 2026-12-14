@@ -90,7 +90,8 @@ export default function SeatMap({ seats, rows, selected, onToggle, disabled = fa
             const rowSeats = seats.filter((s) => s.row === row);
             return (
               <div key={row} role="row" className="flex items-center justify-center gap-1.5">
-                <span aria-hidden="true" className="w-5 shrink-0 text-center text-xs font-bold text-ink-300">{row}</span>
+                {/* Tên hàng bên trái "dính" khi cuộn ngang trên điện thoại, để luôn biết đang chọn hàng nào. */}
+                <span aria-hidden="true" className="sticky left-0 z-10 flex h-9 w-5 shrink-0 items-center justify-center bg-ink-900 text-xs font-bold text-ink-300">{row}</span>
                 {layoutRow(rowSeats).map(({ key, seat, pair }) => (
                   <SeatButton key={key} seat={seat} pair={pair} disabled={disabled} showPrice={showPrice} onToggle={onToggle}
                     selected={pair ? pair.every((s) => selected.has(s.id)) : selected.has(seat.id)} />
