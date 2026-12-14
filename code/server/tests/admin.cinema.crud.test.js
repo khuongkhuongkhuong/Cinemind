@@ -73,6 +73,15 @@ test('tạo rạp: thiếu / sai dữ liệu -> 400; cityId không tồn tại -
   assert.equal((await call('POST', '/admin/cinemas', { body: { cityId: city.id, name: 'a', address: 'x', id: '00000000-0000-4000-8000-000000000001' } })).status, 400);
 });
 
+test('số điện thoại rạp: nhận di động 10 số và máy bàn 11 số; 9 hoặc 12 số -> 400', async () => {
+  const { res, data } = await mkCinema({ phone: '02838000001' });
+  assert.equal(res.status, 201);
+  assert.equal((await call('PUT', `/admin/cinemas/${data.id}`, { body: { phone: '0912345678' } })).status, 200);
+  for (const phone of ['091234567', '028380000012']) {
+    assert.equal((await call('PUT', `/admin/cinemas/${data.id}`, { body: { phone } })).status, 400, phone);
+  }
+});
+
 test('sửa rạp: đổi một phần, các trường khác giữ nguyên; body rỗng / trường lạ -> 400; không tồn tại -> 404', async () => {
   const { data } = await mkCinema({ phone: '0912345678' });
   const res = await call('PUT', `/admin/cinemas/${data.id}`, { body: { name: 'Tên mới', phone: null } });

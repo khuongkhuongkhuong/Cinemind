@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-const phone = z.string().trim().regex(/^0\d{9}$/, 'Số điện thoại gồm 10 chữ số, bắt đầu bằng 0');
+// Rạp dùng cả máy bàn (11 chữ số, vd 02838000001) lẫn di động (10). Số của người dùng vẫn chỉ 10.
+const phone = z.string().trim().regex(/^0\d{9,10}$/, 'Số điện thoại gồm 10 hoặc 11 chữ số, bắt đầu bằng 0');
 const fields = {
   cityId: z.uuid('cityId không hợp lệ'),
   name: z.string().trim().min(1, 'Vui lòng nhập tên rạp').max(100),

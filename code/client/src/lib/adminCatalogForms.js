@@ -110,7 +110,8 @@ export function validateCinema(f) {
   if (!f.cityId) e.cityId = 'Vui lòng chọn thành phố';
   if (!f.name.trim()) e.name = 'Vui lòng nhập tên rạp';
   if (!f.address.trim()) e.address = 'Vui lòng nhập địa chỉ';
-  if (f.phone.trim() && !/^0\d{9}$/.test(f.phone.trim())) e.phone = 'Số điện thoại gồm 10 chữ số, bắt đầu bằng 0';
+  // Rạp nhận cả máy bàn 11 chữ số (khớp admin.cinema.schema.js ở server).
+  if (f.phone.trim() && !/^0\d{9,10}$/.test(f.phone.trim())) e.phone = 'Số điện thoại gồm 10 hoặc 11 chữ số, bắt đầu bằng 0';
   return e;
 }
 export const cinemaToBody = (f) => ({ cityId: f.cityId, name: f.name.trim(), address: f.address.trim(), phone: orNull(f.phone), isActive: f.isActive });
