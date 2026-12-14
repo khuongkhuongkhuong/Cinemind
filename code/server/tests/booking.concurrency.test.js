@@ -114,6 +114,15 @@ test('BR-03: tạo đơn mới thì đơn PENDING cũ bị hủy và ghế đư�
   assert.equal(second.status, 'PENDING');
 });
 
+test('⭐ BR-03 khi chạy SONG SONG: một người gửi 8 yêu cầu cùng lúc vẫn chỉ còn 1 đơn đang giữ', async () => {
+  const [u] = await newUsers(1);
+  const labels = ['B6', 'C6', 'C7', 'C8', 'C9', 'C10', 'C11', 'C12'];
+  const results = await Promise.allSettled(labels.map((label) => hold(u, label)));
+  assert.ok(results.every((r) => r.status === 'fulfilled'), 'các yêu cầu xếp hàng lần lượt, không lỗi');
+  assert.equal(await prisma.order.count({ where: { userId: u.id, status: 'PENDING' } }), 1);
+  assert.equal((await locksOf(...labels)).length, 1);
+});
+
 test('lần giữ mới THẤT BẠI thì đơn cũ vẫn còn nguyên (rollback cả bước hủy đơn cũ)', async () => {
   const [u, rival] = await newUsers(2);
   const mine = await hold(u, 'D5');
