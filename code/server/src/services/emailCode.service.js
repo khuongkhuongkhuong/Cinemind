@@ -1,5 +1,4 @@
 import { createHmac, randomInt } from 'node:crypto';
-import { prisma } from '../config/prisma.js';
 import { env } from '../config/env.js';
 import { EmailCode } from '../entities/index.js';
 
@@ -25,11 +24,11 @@ const seconds = (ms) => Math.max(1, Math.ceil(ms / 1000));
 export async function issueCode({ userId, purpose, now = new Date() }) {
   const code = String(randomInt(0, 1_000_000)).padStart(6, '0'); // sinh ngẫu nhiên an toàn
   const fresh = { codeHash: hashCode({ userId, purpose, code }), expiresAt: new Date(now.getTime() + EmailCode.TTL_MS), attempts: 0, sentAt: now };
-  const current = await findCode({ userId, purpose });
+  const current = await EmailCode.findCode({ userId, purpose });
 
   if (!current) {
     try {
-      await insertCode({ userId, purpose, ...fresh, sendCount: 1, windowStart: now });
+      await EmailCode.insertCode({ userId, purpose, ...fresh, sendCount: 1, windowStart: now });
       return { issued: true, code };
     } catch (err) {
       if (err.code !== 'P2002') throw err; // hai yêu cầu cùng lúc: UNIQUE(userId, purpose) chỉ cho một bên tạo
@@ -40,7 +39,7 @@ export async function issueCode({ userId, purpose, now = new Date() }) {
   if (!current.canResend(now)) return { issued: false, retryAfterSec: seconds(current.cooldownLeftMs(now)) };
   const newWindow = current.isInNewWindow(now);
   if (current.isQuotaUsedUp(now)) return { issued: false, retryAfterSec: seconds(current.windowLeftMs(now)) };
-  const replaced = await replaceCode({
+  const replaced = await EmailCode.replaceCode({
     id: current.id,
     previousSentAt: current.sentAt,
     data: { ...fresh, sendCount: newWindow ? 1 : current.sendCount + 1, windowStart: newWindow ? now : current.windowStart },
@@ -56,10 +55,10 @@ export async function issueCode({ userId, purpose, now = new Date() }) {
  */
 export async function consumeCode({ userId, purpose, code, now = new Date() }) {
   // (1) Giành MỘT lượt nhập bằng một câu cập nhật có điều kiện: 100 yêu cầu song song vẫn chỉ 5 yêu cầu được so mã.
-  if ((await countAttempt({ userId, purpose, now })) !== 1) return { ok: false, attemptsLeft: 0 };
+  if ((await EmailCode.countAttempt({ userId, purpose, now })) !== 1) return { ok: false, attemptsLeft: 0 };
   // (2) Đúng mã thì xóa luôn (dùng một lần): hai yêu cầu đúng mã cùng lúc chỉ một bên xóa được.
-  if ((await deleteMatchingCode({ userId, purpose, codeHash: hashCode({ userId, purpose, code }) })) === 1) return { ok: true };
-  const current = await findCode({ userId, purpose });
+  if ((await EmailCode.deleteMatchingCode({ userId, purpose, codeHash: hashCode({ userId, purpose, code }) })) === 1) return { ok: true };
+  const current = await EmailCode.findCode({ userId, purpose });
   return { ok: false, attemptsLeft: current ? current.attemptsLeft() : 0 };
 }
 
@@ -68,43 +67,4 @@ export async function consumeCode({ userId, purpose, code, now = new Date() }) {
  * @param {{ userId: string, purpose: 'VERIFY_EMAIL'|'RESET_PASSWORD' }} params
  * @param {object} [db]
  */
-export const discardCode = ({ userId, purpose }, db) => deleteCodes({ userId, purpose }, db);
-
-// =============================================================================================
-// TRUY VẤN NỘI BỘ (@internal) — bảng EmailCode.
-// =============================================================================================
-
-/**
- * @internal
- * @returns {Promise<EmailCode|null>}
- */
-export const findCode = async ({ userId, purpose }, db = prisma) => {
-  const row = await db.emailCode.findUnique({ where: { userId_purpose: { userId, purpose } } });
-  return row && new EmailCode(row);
-};
-
-/** Ghi mã mới. UNIQUE(userId, purpose) trùng thì P2002 đi xuyên ra. @internal @returns {Promise<number>} số mã đã ghi */
-export const insertCode = async (data, db = prisma) => (await db.emailCode.createMany({ data: [data] })).count;
-
-/**
- * Thay mã NẾU chưa ai thay từ lúc đọc (so `sentAt`). @internal
- * @returns {Promise<number>}
- */
-export const replaceCode = async ({ id, previousSentAt, data }, db = prisma) =>
-  (await db.emailCode.updateMany({ where: { id, sentAt: previousSentAt }, data })).count;
-
-/**
- * Tăng số lượt nhập NẾU mã còn hạn và còn lượt. @internal
- * @returns {Promise<number>}
- */
-export const countAttempt = async ({ userId, purpose, now }, db = prisma) =>
-  (await db.emailCode.updateMany({
-    where: { userId, purpose, expiresAt: { gt: now }, attempts: { lt: EmailCode.MAX_ATTEMPTS } }, data: { attempts: { increment: 1 } },
-  })).count;
-
-/** @internal @returns {Promise<number>} */
-export const deleteMatchingCode = async ({ userId, purpose, codeHash }, db = prisma) =>
-  (await db.emailCode.deleteMany({ where: { userId, purpose, codeHash } })).count;
-
-/** @internal */
-export const deleteCodes = ({ userId, purpose }, db = prisma) => db.emailCode.deleteMany({ where: { userId, purpose } });
+export const discardCode = ({ userId, purpose }, db) => EmailCode.deleteCodes({ userId, purpose }, db);

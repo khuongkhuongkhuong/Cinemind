@@ -1,4 +1,5 @@
-import { prisma, runInTransaction } from '../config/prisma.js';
+import { runInTransaction } from '../config/prisma.js';
+import { RefreshToken } from '../entities/index.js';
 import { AppError } from '../utils/AppError.js';
 import { hashPassword, verifyPassword } from '../lib/password.js';
 import {
@@ -30,7 +31,7 @@ function deliverCode({ email, purpose, code }) {
  */
 export async function issueTokens(user) {
   const refreshToken = generateRefreshToken();
-  await insertRefreshToken({
+  await RefreshToken.insertRefreshToken({
     userId: user.id,
     tokenHash: hashRefreshToken(refreshToken),
     expiresAt: new Date(Date.now() + REFRESH_TTL_MS),
@@ -86,10 +87,10 @@ export async function refresh({ refreshToken }) {
 
   // updateMany có điều kiện = "thu hồi nếu còn hiệu lực" trong MỘT câu lệnh nguyên tử:
   // hai request cùng lúc với cùng token thì chỉ một cái có count = 1.
-  const revoked = await revokeIfValid({ tokenHash, now: new Date() });
+  const revoked = await RefreshToken.revokeIfValid({ tokenHash, now: new Date() });
   if (revoked !== 1) throw new AppError('UNAUTHORIZED');
 
-  const record = await findToken(tokenHash);
+  const record = await RefreshToken.findToken(tokenHash);
   const user = await userService.getUserById(record.userId);
   if (!user.canLogin()) throw new AppError('ACCOUNT_DISABLED');
   return issueTokens(user);
@@ -102,7 +103,7 @@ export async function refresh({ refreshToken }) {
  */
 export async function logout({ refreshToken }) {
   if (!refreshToken) return;
-  await revokeToken({ tokenHash: hashRefreshToken(refreshToken), now: new Date() });
+  await RefreshToken.revokeToken({ tokenHash: hashRefreshToken(refreshToken), now: new Date() });
 }
 
 /**
@@ -184,7 +185,7 @@ export async function resetPassword({ email, code, newPassword }) {
     await userService.setPassword({ userId: user.id, passwordHash }, tx);
     await userService.markEmailVerified({ userId: user.id }, tx);
     await emailCodeService.discardCode({ userId: user.id, purpose: 'VERIFY_EMAIL' }, tx);
-    await revokeAllOfUser({ userId: user.id, now: new Date() }, tx);
+    await RefreshToken.revokeAllOfUser({ userId: user.id, now: new Date() }, tx);
   });
 }
 
@@ -219,50 +220,8 @@ export async function changePassword({ userId, currentPassword, newPassword }) {
   // Đổi mật khẩu + thu hồi mọi refresh token trong MỘT transaction: hoặc cả hai, hoặc không gì cả.
   await runInTransaction(async (tx) => {
     await userService.setPassword({ userId, passwordHash }, tx);
-    await revokeAllOfUser({ userId, now: new Date() }, tx);
+    await RefreshToken.revokeAllOfUser({ userId, now: new Date() }, tx);
   });
   const { refreshToken } = await issueTokens(user);
   return { refreshToken };
 }
-
-// =============================================================================================
-// TRUY VẤN NỘI BỘ (@internal) — bảng RefreshToken. Mỗi hàm MỘT thao tác đọc / ghi; chỉ file này gọi chúng (docs/04 v1.26).
-// Tham số cuối `db = prisma`: truyền `tx` khi chạy trong transaction. Lỗi CSDL (vd P2002) đi xuyên ra cho hàm nghiệp vụ xử lý.
-// =============================================================================================
-
-/**
- * Lưu refresh token (chỉ bản BĂM, không bao giờ lưu token gốc).
- * @returns {Promise<number>} số dòng đã ghi
- * @internal
- */
-export const insertRefreshToken = async ({ userId, tokenHash, expiresAt }, db = prisma) =>
-  (await db.refreshToken.createMany({ data: [{ userId, tokenHash, expiresAt }] })).count;
-
-/**
- * ⭐ Thu hồi token NẾU còn hiệu lực (chưa thu hồi, chưa hết hạn) trong MỘT câu cập nhật có điều kiện:
- * hai request cùng lúc với cùng token thì chỉ một cái có count = 1 (mỗi refresh token dùng được đúng một lần).
- * @internal
- * @returns {Promise<number>} 1 nếu vừa thu hồi được, 0 nếu token không hợp lệ / đã bị dùng
- */
-export const revokeIfValid = async ({ tokenHash, now }, db = prisma) =>
-  (await db.refreshToken.updateMany({ where: { tokenHash, revokedAt: null, expiresAt: { gt: now } }, data: { revokedAt: now } })).count;
-
-/**
- * @returns {Promise<RefreshToken|null>} bản ghi RefreshToken (không kèm user: user thuộc `user.service`)
- * @internal
- */
-export const findToken = (tokenHash, db = prisma) => db.refreshToken.findUnique({ where: { tokenHash } });
-
-/**
- * Thu hồi một token (đăng xuất). Không có / đã thu hồi thì không làm gì. @returns {Promise<number>} số dòng đã thu hồi
- * @internal
- */
-export const revokeToken = async ({ tokenHash, now }, db = prisma) =>
-  (await db.refreshToken.updateMany({ where: { tokenHash, revokedAt: null }, data: { revokedAt: now } })).count;
-
-/**
- * Thu hồi MỌI token còn hiệu lực của một user (đăng xuất mọi thiết bị). @returns {Promise<number>}
- * @internal
- */
-export const revokeAllOfUser = async ({ userId, now }, db = prisma) =>
-  (await db.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: now } })).count;

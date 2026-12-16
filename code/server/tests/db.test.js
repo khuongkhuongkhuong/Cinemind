@@ -10,8 +10,7 @@ const { runInTransaction } = await import('../src/config/prisma.js');
 
 const userSvc = await import('../src/services/user.service.js');
 const { createOrder } = await import('./helpers/orders.js');
-const authSvc = await import('../src/services/auth.service.js');
-const { PriceRule, SeatTypeSurcharge, Room } = await import('../src/entities/index.js');
+const { PriceRule, SeatTypeSurcharge, Room, RefreshToken } = await import('../src/entities/index.js');
 
 const RUN = Date.now();
 const email = (tag) => `test-dao-${RUN}-${tag}@example.com`;
@@ -76,34 +75,34 @@ test('⭐ lockRoom: hai transaction cùng phòng xếp hàng (cái sau chờ cá
 });
 
 test('⭐ revokeIfValid: cập nhật có điều kiện trả count — 10 lần SONG SONG chỉ 1 lần thu hồi được; token hết hạn / đã thu hồi -> 0', async () => {
-  await authSvc.insertRefreshToken({ userId: user.id, tokenHash: hash('t1'), expiresAt: new Date(Date.now() + 60_000) });
-  const counts = await Promise.all(Array.from({ length: 10 }, () => authSvc.revokeIfValid({ tokenHash: hash('t1'), now: new Date() })));
+  await RefreshToken.insertRefreshToken({ userId: user.id, tokenHash: hash('t1'), expiresAt: new Date(Date.now() + 60_000) });
+  const counts = await Promise.all(Array.from({ length: 10 }, () => RefreshToken.revokeIfValid({ tokenHash: hash('t1'), now: new Date() })));
   assert.equal(counts.filter((c) => c === 1).length, 1);
   assert.equal(counts.filter((c) => c === 0).length, 9);
-  assert.equal(await authSvc.revokeIfValid({ tokenHash: hash('t1'), now: new Date() }), 0);
+  assert.equal(await RefreshToken.revokeIfValid({ tokenHash: hash('t1'), now: new Date() }), 0);
 
-  await authSvc.insertRefreshToken({ userId: user.id, tokenHash: hash('t2'), expiresAt: new Date(Date.now() - 1000) });
-  assert.equal(await authSvc.revokeIfValid({ tokenHash: hash('t2'), now: new Date() }), 0); // hết hạn
-  assert.equal(await authSvc.revokeIfValid({ tokenHash: hash('khong-co'), now: new Date() }), 0);
+  await RefreshToken.insertRefreshToken({ userId: user.id, tokenHash: hash('t2'), expiresAt: new Date(Date.now() - 1000) });
+  assert.equal(await RefreshToken.revokeIfValid({ tokenHash: hash('t2'), now: new Date() }), 0); // hết hạn
+  assert.equal(await RefreshToken.revokeIfValid({ tokenHash: hash('khong-co'), now: new Date() }), 0);
 });
 
 test('refreshToken (truy vấn nội bộ): findToken (KHÔNG kèm user — user thuộc user.service); revokeToken / revokeAllOfUser chỉ đụng token còn hiệu lực của đúng user', async () => {
   const other = await userSvc.createUser({ email: email('other'), passwordHash: 'x', fullName: 'Người khác', phone: null });
   const future = new Date(Date.now() + 60_000);
-  await authSvc.insertRefreshToken({ userId: user.id, tokenHash: hash('a'), expiresAt: future });
-  await authSvc.insertRefreshToken({ userId: user.id, tokenHash: hash('b'), expiresAt: future });
-  await authSvc.insertRefreshToken({ userId: other.id, tokenHash: hash('c'), expiresAt: future });
+  await RefreshToken.insertRefreshToken({ userId: user.id, tokenHash: hash('a'), expiresAt: future });
+  await RefreshToken.insertRefreshToken({ userId: user.id, tokenHash: hash('b'), expiresAt: future });
+  await RefreshToken.insertRefreshToken({ userId: other.id, tokenHash: hash('c'), expiresAt: future });
 
-  const found = await authSvc.findToken(hash('a'));
+  const found = await RefreshToken.findToken(hash('a'));
   assert.equal(found.userId, user.id);
   assert.equal('user' in found, false);
-  assert.equal(await authSvc.findToken(hash('khong-co')), null);
-  assert.equal(await authSvc.revokeToken({ tokenHash: hash('a'), now: new Date() }), 1);
-  assert.equal(await authSvc.revokeToken({ tokenHash: hash('a'), now: new Date() }), 0); // đã thu hồi
+  assert.equal(await RefreshToken.findToken(hash('khong-co')), null);
+  assert.equal(await RefreshToken.revokeToken({ tokenHash: hash('a'), now: new Date() }), 1);
+  assert.equal(await RefreshToken.revokeToken({ tokenHash: hash('a'), now: new Date() }), 0); // đã thu hồi
   // Còn chưa thu hồi của user này: 'b' và 't2' (token hết hạn ở test trước, revokedAt vẫn null). 'a' và 't1' đã thu hồi rồi nên không tính.
-  assert.equal(await authSvc.revokeAllOfUser({ userId: user.id, now: new Date() }), 2);
-  assert.equal(await authSvc.revokeAllOfUser({ userId: user.id, now: new Date() }), 0); // gọi lại: không còn gì
-  assert.equal((await authSvc.findToken(hash('c'))).revokedAt, null); // token của người khác nguyên vẹn
+  assert.equal(await RefreshToken.revokeAllOfUser({ userId: user.id, now: new Date() }), 2);
+  assert.equal(await RefreshToken.revokeAllOfUser({ userId: user.id, now: new Date() }), 0); // gọi lại: không còn gì
+  assert.equal((await RefreshToken.findToken(hash('c'))).revokedAt, null); // token của người khác nguyên vẹn
 });
 
 test('user / priceRule / surcharge (truy vấn nội bộ): đọc đúng, trả null khi không có', async () => {

@@ -291,7 +291,7 @@ const ENTITY_OWNERS = {
 };
 // Thực thể ĐÃ chuyển hàm đọc / ghi từ service sang lớp thực thể (làm từng thực thể, thêm tên vào đây khi chuyển xong).
 // Với thực thể trong danh sách này: service phụ trách KHÔNG còn gọi prisma.<bảng> / tx.<bảng> / db.<bảng> cho bảng đó.
-const MIGRATED = ['seat', 'seatTypeSurcharge', 'priceRule', 'movie', 'room'];
+const MIGRATED = ['seat', 'seatTypeSurcharge', 'priceRule', 'movie', 'room', 'user', 'emailCode', 'refreshToken', 'chatSession', 'chatMessage'];
 // Service còn được gọi $queryRaw / $executeRaw (khóa tư vấn, SQL thô). Rút gọn dần khi chuyển lockUserOrders -> Order, SQL thô của vé -> Ticket (lockRoom đã chuyển sang Room).
 const RAW_SQL_SERVICES = ['order', 'ticket'];
 const TABLE_CALL = /\b(?:prisma|db|tx)\.(\w+)\.(?:find\w*|create\w*|update\w*|delete\w*|upsert|count|groupBy|aggregate)\b/g;

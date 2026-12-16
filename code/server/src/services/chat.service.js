@@ -1,4 +1,4 @@
-import { prisma, runInTransaction } from '../config/prisma.js';
+import { runInTransaction } from '../config/prisma.js';
 import { env } from '../config/env.js';
 import { toVnClock } from '../lib/time.js';
 import { AppError } from '../utils/AppError.js';
@@ -75,7 +75,7 @@ const publicPending = (p) => (p ? { actionId: p.actionId, tool: p.tool, summary:
 
 /** Phiên của CHÍNH người dùng. @throws {AppError} NOT_FOUND (không có / đã đóng) | FORBIDDEN (của người khác) */
 async function loadOwnedSession({ sessionId, userId }) {
-  const session = await getSessionById(sessionId);
+  const session = await ChatSession.getSessionById(sessionId);
   if (!session) throw new AppError('NOT_FOUND', { message: 'Không tìm thấy phiên trò chuyện.' });
   if (!session.isOwnedBy(userId)) throw new AppError('FORBIDDEN');
   if (!session.isActive()) throw new AppError('NOT_FOUND', { message: 'Phiên trò chuyện này đã đóng.' });
@@ -117,7 +117,7 @@ async function currentOrderOf({ userId, state }) {
 
 /** Thời điểm tạo tin kế tiếp: luôn SAU tin mới nhất của phiên để thứ tự không bao giờ đảo. */
 async function nextBase(sessionId) {
-  const last = await getLastMessage(sessionId);
+  const last = await ChatMessage.getLastMessage(sessionId);
   return Math.max(Date.now(), (last?.createdAt.getTime() ?? 0) + 1);
 }
 
@@ -142,7 +142,7 @@ export async function chat({ userId, sessionId, text, now = new Date() }) {
   const session = sessionId ? await loadOwnedSession({ sessionId, userId }) : null;
   const state = session ? session.getState() : {};
   const rows = session
-    ? (await getRecentMessages({ sessionId: session.id, take: HISTORY_LIMIT - 1 })).reverse()
+    ? (await ChatMessage.getRecentMessages({ sessionId: session.id, take: HISTORY_LIMIT - 1 })).reverse()
     : [];
   const userMessage = { role: 'user', content: clean };
 
@@ -160,12 +160,12 @@ export async function chat({ userId, sessionId, text, now = new Date() }) {
   }
 
   // Lưu hội thoại + trạng thái trong MỘT transaction: tin của khách, các lượt gọi tool, câu trả lời, việc đang chờ xác nhận.
-  const id = session ? session.id : (await insertSession(userId)).id;
+  const id = session ? session.id : (await ChatSession.insertSession(userId)).id;
   const base = session ? await nextBase(id) : Date.now();
   const messages = [userMessage, ...result.newMessages].map((m, i) => toRow(m, id, new Date(base + i)));
   await runInTransaction(async (tx) => {
-    await insertMessages(messages, tx);
-    await updateSessionState({
+    await ChatMessage.insertMessages(messages, tx);
+    await ChatSession.updateSessionState({
       sessionId: id,
       state: { ...state, pendingAction: result.pendingAction },
       lastActiveAt: new Date(Math.max(now.getTime(), (session?.lastActiveAt.getTime() ?? 0) + 1)),
@@ -204,7 +204,7 @@ export async function confirm({ userId, sessionId, actionId, approve, now = new 
   if (!pending) throw noPending();
 
   // Nhận phần: chỉ MỘT request cập nhật được (điều kiện lastActiveAt còn nguyên giá trị đã đọc).
-  const claimed = await claimPendingAction({
+  const claimed = await ChatSession.claimPendingAction({
     sessionId: session.id,
     expectedLastActiveAt: session.lastActiveAt,
     state: { ...state, pendingAction: null },
@@ -229,8 +229,8 @@ export async function confirm({ userId, sessionId, actionId, approve, now = new 
 
   const base = await nextBase(session.id);
   await runInTransaction(async (tx) => {
-    await insertMessage({ sessionId: session.id, role: 'ASSISTANT', content: reply.text, createdAt: new Date(base) }, tx);
-    await updateSessionState({ sessionId: session.id, state: { ...state, pendingAction: null, currentOrderId } }, tx);
+    await ChatMessage.insertMessage({ sessionId: session.id, role: 'ASSISTANT', content: reply.text, createdAt: new Date(base) }, tx);
+    await ChatSession.updateSessionState({ sessionId: session.id, state: { ...state, pendingAction: null, currentOrderId } }, tx);
   });
   return { reply };
 }
@@ -243,7 +243,7 @@ export async function confirm({ userId, sessionId, actionId, approve, now = new 
  */
 export async function getSession({ userId, sessionId, now = new Date() }) {
   const session = await loadOwnedSession({ sessionId, userId });
-  const rows = await listVisibleMessages(sessionId);
+  const rows = await ChatMessage.listVisibleMessages(sessionId);
   const pending = session.getPendingAction({ now });
   return {
     sessionId: session.id,
@@ -261,89 +261,6 @@ export async function getSession({ userId, sessionId, now = new Date() }) {
  */
 export async function closeSession({ userId, sessionId }) {
   const session = await loadOwnedSession({ sessionId, userId });
-  await markSessionClosed({ sessionId: session.id, state: { ...session.getState(), pendingAction: null } });
+  await ChatSession.markSessionClosed({ sessionId: session.id, state: { ...session.getState(), pendingAction: null } });
   return { sessionId: session.id, status: 'CLOSED' };
 }
-
-// =============================================================================================
-// TRUY VẤN NỘI BỘ (@internal) — bảng ChatSession, ChatMessage. Mỗi hàm MỘT thao tác đọc / ghi; chỉ file này gọi chúng (docs/04 v1.26).
-// Tham số cuối `db = prisma`: truyền `tx` khi chạy trong transaction. Lỗi CSDL (vd P2002) đi xuyên ra cho hàm nghiệp vụ xử lý.
-// =============================================================================================
-
-/**
- * @returns {Promise<ChatSession|null>}
- * @internal
- */
-export const getSessionById = async (sessionId, db = prisma) => {
-  const row = await db.chatSession.findUnique({ where: { id: sessionId } });
-  return row && new ChatSession(row);
-};
-
-/**
- * Mở phiên trò chuyện mới của một user (trạng thái ACTIVE, state rỗng theo schema).
- * @internal
- */
-export const insertSession = async (userId, db = prisma) => new ChatSession(await db.chatSession.create({ data: { userId } }));
-
-/**
- * Ghi lại trạng thái phiên (việc chờ xác nhận, đơn đang giữ…) và thời điểm hoạt động.
- * @internal
- * @returns {Promise<number>} số phiên đã cập nhật
- */
-export const updateSessionState = async ({ sessionId, state, lastActiveAt }, db = prisma) =>
-  (await db.chatSession.updateMany({ where: { id: sessionId }, data: { state, ...(lastActiveAt && { lastActiveAt }) } })).count;
-
-/**
- * ⭐ "Nhận phần" việc chờ xác nhận bằng MỘT câu cập nhật có điều kiện: chỉ ghi khi `lastActiveAt` còn đúng giá trị đã đọc.
- * 10 request xác nhận song song thì chỉ một request có count = 1 và được thực thi thao tác; các request còn lại count = 0.
- * @internal
- * @param {{ sessionId: string, expectedLastActiveAt: Date, state: object, lastActiveAt: Date }} params
- * @returns {Promise<number>} 1 nếu nhận phần được, 0 nếu đã có request khác nhận trước
- */
-export const claimPendingAction = async ({ sessionId, expectedLastActiveAt, state, lastActiveAt }, db = prisma) =>
-  (await db.chatSession.updateMany({ where: { id: sessionId, lastActiveAt: expectedLastActiveAt }, data: { state, lastActiveAt } })).count;
-
-/**
- * Đóng phiên (CLOSED) và ghi state mới (đã gỡ việc chờ).
- * @internal
- * @returns {Promise<number>} số phiên đã cập nhật
- */
-export const markSessionClosed = async ({ sessionId, state }, db = prisma) =>
-  (await db.chatSession.updateMany({ where: { id: sessionId }, data: { status: 'CLOSED', state } })).count;
-
-/**
- * `take` tin MỚI NHẤT của phiên, theo thứ tự mới -> cũ (service đảo lại thành cũ -> mới).
- * @internal
- */
-export const getRecentMessages = async ({ sessionId, take }, db = prisma) =>
-  (await db.chatMessage.findMany({ where: { sessionId }, orderBy: { createdAt: 'desc' }, take })).map((r) => new ChatMessage(r));
-
-/**
- * Thời điểm của tin mới nhất (để tin kế tiếp luôn SAU nó). @returns {Promise<{ createdAt: Date }|null>}
- * @internal
- */
-export const getLastMessage = async (sessionId, db = prisma) => {
-  const row = await db.chatMessage.findFirst({ where: { sessionId }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
-  return row && new ChatMessage(row);
-};
-
-/**
- * Ghi nhiều tin trong MỘT câu lệnh (tin của khách, các lượt gọi tool, câu trả lời).
- * @returns {Promise<number>} số tin đã ghi
- * @internal
- */
-export const insertMessages = async (rows, db = prisma) => (await db.chatMessage.createMany({ data: rows })).count;
-
-/**
- * Ghi một tin. @param {{ sessionId: string, role: string, content: string, createdAt: Date }} data
- * @internal
- * @returns {Promise<number>} số tin đã ghi
- */
-export const insertMessage = async (data, db = prisma) => (await db.chatMessage.createMany({ data: [data] })).count;
-
-/**
- * Chỉ các tin KHÁCH nhìn thấy (USER và ASSISTANT; lượt gọi tool ẩn), cũ -> mới.
- * @internal
- */
-export const listVisibleMessages = async (sessionId, db = prisma) =>
-  (await db.chatMessage.findMany({ where: { sessionId, role: { in: ['USER', 'ASSISTANT'] } }, orderBy: { createdAt: 'asc' } })).map((r) => new ChatMessage(r));

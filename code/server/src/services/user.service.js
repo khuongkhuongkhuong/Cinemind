@@ -1,9 +1,5 @@
-import { prisma } from '../config/prisma.js';
 import { AppError } from '../utils/AppError.js';
 import { User } from '../entities/index.js';
-
-/** Tạo thực thể User từ dòng Prisma (giữ nguyên `null`). */
-const toUser = (row) => (row ? new User(row) : row);
 
 /** Lấy user đang đăng nhập và chắc chắn còn tồn tại / chưa bị khóa (requireAuth không hỏi DB). */
 async function loadActiveUser(userId) {
@@ -22,10 +18,9 @@ async function loadActiveUser(userId) {
  */
 export async function updateProfile({ userId, fullName, phone }) {
   await loadActiveUser(userId);
-  const user = toUser(await prisma.user.update({
-    where: { id: userId },
-    data: { ...(fullName !== undefined && { fullName }), ...(phone !== undefined && { phone }) },
-  }));
+  const user = await User.updateUserById(userId, {
+    ...(fullName !== undefined && { fullName }), ...(phone !== undefined && { phone }),
+  });
   return user.toPublicUser();
 }
 
@@ -35,7 +30,7 @@ export async function updateProfile({ userId, fullName, phone }) {
  * @param {object} [db]
  * @returns {Promise<User|null>} dòng User (có passwordHash — chỉ dùng nội bộ để kiểm mật khẩu, không trả ra ngoài), hoặc null
  */
-export const findUserByEmail = async (email, db = prisma) => toUser(await db.user.findUnique({ where: { email } }));
+export const findUserByEmail = (email, db) => User.findUserByEmail(email, db);
 
 /**
  * Người dùng theo id.
@@ -43,7 +38,7 @@ export const findUserByEmail = async (email, db = prisma) => toUser(await db.use
  * @param {object} [db]
  * @returns {Promise<User|null>} dòng User hoặc null
  */
-export const getUserById = async (userId, db = prisma) => toUser(await db.user.findUnique({ where: { id: userId } }));
+export const getUserById = (userId, db) => User.getUserById(userId, db);
 
 /**
  * Tạo người dùng mới. Không kiểm tra trùng email trước: UNIQUE(email) là trọng tài, lỗi Prisma P2002 đi xuyên ra ngoài
@@ -53,7 +48,7 @@ export const getUserById = async (userId, db = prisma) => toUser(await db.user.f
  * @param {object} [db]
  * @returns {Promise<User>} User vừa tạo
  */
-export const createUser = async (data, db = prisma) => toUser(await db.user.create({ data }));
+export const createUser = (data, db) => User.createUser(data, db);
 
 /**
  * Ghi mật khẩu đã băm mới. Gọi trong transaction của auth (đổi mật khẩu kèm thu hồi refresh token).
@@ -61,8 +56,7 @@ export const createUser = async (data, db = prisma) => toUser(await db.user.crea
  * @param {object} [db]
  * @returns {Promise<number>} số người dùng đã cập nhật
  */
-export const setPassword = async ({ userId, passwordHash }, db = prisma) =>
-  (await db.user.updateMany({ where: { id: userId }, data: { passwordHash } })).count;
+export const setPassword = (params, db) => User.setPassword(params, db);
 
 /**
  * Đánh dấu email đã xác minh (đã xác minh rồi thì giữ nguyên thời điểm cũ).
@@ -70,8 +64,7 @@ export const setPassword = async ({ userId, passwordHash }, db = prisma) =>
  * @param {object} [db]
  * @returns {Promise<number>} số người dùng đã cập nhật (0 nếu đã xác minh từ trước)
  */
-export const markEmailVerified = async ({ userId, now = new Date() }, db = prisma) =>
-  (await db.user.updateMany({ where: { id: userId, emailVerifiedAt: null }, data: { emailVerifiedAt: now } })).count;
+export const markEmailVerified = (params, db) => User.markEmailVerified(params, db);
 
 /**
  * Chặn thao tác đặt vé khi chưa xác minh email (BR-40). order.service và kênh trợ lý AI gọi.
@@ -91,8 +84,7 @@ export async function assertEmailVerified({ userId }, db) {
  * @param {object} [db]
  * @returns {Promise<number>} số dòng đã cập nhật
  */
-export const addPoints = async ({ userId, points }, db = prisma) =>
-  (await db.user.updateMany({ where: { id: userId }, data: { points: { increment: points } } })).count;
+export const addPoints = (params, db) => User.addPoints(params, db);
 
 /**
  * Vai trò và trạng thái HIỆN TẠI của tài khoản trong DB (không tin vai trò ghi trong access token).
@@ -100,5 +92,4 @@ export const addPoints = async ({ userId, points }, db = prisma) =>
  * @param {object} [db]
  * @returns {Promise<{ role: string, isActive: boolean } | null>} null nếu tài khoản không còn tồn tại
  */
-export const getAccountState = ({ userId }, db = prisma) =>
-  db.user.findUnique({ where: { id: userId }, select: { role: true, isActive: true } });
+export const getAccountState = (params, db) => User.getAccountState(params, db);
