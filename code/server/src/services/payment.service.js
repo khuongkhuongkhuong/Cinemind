@@ -1,4 +1,4 @@
-import { prisma, runInTransaction } from '../config/prisma.js';
+import { runInTransaction } from '../config/prisma.js';
 import { Payment } from '../entities/index.js';
 import { env } from '../config/env.js';
 import { AppError } from '../utils/AppError.js';
@@ -24,9 +24,9 @@ export async function createPayment({ userId, orderId, bankCode, ipAddr = '127.0
   // Mỗi lần bấm "Thanh toán" là một giao dịch mới: txnRef = <mã đơn>-<lần thứ n>. UNIQUE chặn trùng.
   let payment;
   for (let attempt = 0; attempt < 3 && !payment; attempt++) {
-    const n = (await countPaymentsOfOrder(orderId)) + 1 + attempt;
+    const n = (await Payment.countPaymentsOfOrder(orderId)) + 1 + attempt;
     try {
-      payment = await insertPayment({ orderId, txnRef: `${order.code}-${n}`, amount: order.total, bankCode: bankCode ?? null });
+      payment = await Payment.insertPayment({ orderId, txnRef: `${order.code}-${n}`, amount: order.total, bankCode: bankCode ?? null });
     } catch (err) {
       if (err.code !== 'P2002') throw err;
     }
@@ -75,7 +75,7 @@ export async function confirmPayment({ query }) {
   if (!verifySignature(query, env.VNP_HASH_SECRET)) return RSP.badSignature;
 
   // 2. Giao dịch phải tồn tại và số tiền phải khớp CHÍNH XÁC với số server đã ghi (không tin con số nào từ ngoài).
-  const payment = await findPaymentByTxnRef(query.vnp_TxnRef ?? '');
+  const payment = await Payment.findPaymentByTxnRef(query.vnp_TxnRef ?? '');
   if (!payment || query.vnp_TmnCode !== env.VNP_TMN_CODE) return RSP.notFound;
   if (!payment.matchesVnpAmount(query.vnp_Amount)) return RSP.badAmount;
 
@@ -87,7 +87,7 @@ export async function confirmPayment({ query }) {
 
   // 4. Thất bại: ghi nhận, đơn giữ nguyên để người dùng thử lại trong thời hạn giữ ghế.
   if (!succeeded) {
-    const count = await markPaymentFailedIfPending({
+    const count = await Payment.markPaymentFailedIfPending({
       id: payment.id,
       fields: { responseCode: query.vnp_ResponseCode ?? null, providerTxnNo: query.vnp_TransactionNo ?? null, rawData },
     });
@@ -102,7 +102,7 @@ export async function confirmPayment({ query }) {
     if (err.code !== 'P2002') throw err;
     // 6. Ghế đã mất (chỉ xảy ra khi IPN đến muộn, BR-31): tiền đã thu nên ghi SUCCESS, đơn chờ hoàn tiền.
     const marked = await runInTransaction(async (tx) => {
-      const claimed = await claimPaymentSuccess({ id: payment.id, paidAt: new Date(), fields: { ...paymentFields(query), rawData } }, tx);
+      const claimed = await Payment.claimPaymentSuccess({ id: payment.id, paidAt: new Date(), fields: { ...paymentFields(query), rawData } }, tx);
       if (claimed === 1) await orderService.markRefundPending(payment.orderId, tx);
       return claimed === 1;
     });
@@ -123,7 +123,7 @@ const paymentFields = (query) => ({
 async function confirmInTransaction(tx, payment, query) {
   // "Giành" giao dịch: PENDING -> SUCCESS trong MỘT câu lệnh có điều kiện. Hai IPN trùng nhau chạy cùng lúc:
   // cái thứ hai bị chặn chờ cái đầu commit rồi thấy status đã SUCCESS => count = 0 => dừng. Đây là idempotency.
-  const claimed = await claimPaymentSuccess({ id: payment.id, paidAt: new Date(), fields: { ...paymentFields(query), rawData: query } }, tx);
+  const claimed = await Payment.claimPaymentSuccess({ id: payment.id, paidAt: new Date(), fields: { ...paymentFields(query), rawData: query } }, tx);
   if (claimed === 0) return false;
   await orderService.markPaid({ orderId: payment.orderId, amount: payment.amount, now: new Date() }, tx);
   return true;
@@ -136,7 +136,7 @@ async function confirmInTransaction(tx, payment, query) {
  * @throws {AppError} NOT_FOUND (cả khi không phải chủ giao dịch, để không lộ sự tồn tại của mã)
  */
 export async function getPaymentStatus({ userId, txnRef }) {
-  const payment = await findPaymentByTxnRef(txnRef);
+  const payment = await Payment.findPaymentByTxnRef(txnRef);
   const order = payment && (await orderService.getOrderStatus({ orderId: payment.orderId }));
   if (!payment || !order || !order.isOwnedBy(userId)) throw new AppError('NOT_FOUND');
   return payment.toStatusDto(order);
@@ -150,7 +150,7 @@ export async function getPaymentStatus({ userId, txnRef }) {
  */
 export async function simulateIpn({ txnRef, result }) {
   requireVnpConfig();
-  const payment = await findPaymentByTxnRef(txnRef);
+  const payment = await Payment.findPaymentByTxnRef(txnRef);
   if (!payment) throw new AppError('NOT_FOUND');
   const ok = result === 'SUCCESS';
   const query = {
@@ -166,58 +166,3 @@ export async function simulateIpn({ txnRef, result }) {
   query.vnp_SecureHash = sign(query, env.VNP_HASH_SECRET);
   return confirmPayment({ query });
 }
-
-// =============================================================================================
-// TRUY VẤN NỘI BỘ (@internal) — bảng Payment. Mỗi hàm MỘT thao tác đọc / ghi; chỉ file này gọi chúng (docs/04 v1.26).
-// Tham số cuối `db = prisma`: truyền `tx` khi chạy trong transaction. Lỗi CSDL (vd P2002) đi xuyên ra cho hàm nghiệp vụ xử lý.
-// =============================================================================================
-
-/**
- * Số giao dịch đã tạo cho đơn (để đặt `txnRef` = <mã đơn>-<lần thứ n>).
- * @internal
- */
-export const countPaymentsOfOrder = (orderId, db = prisma) => db.payment.count({ where: { orderId } });
-
-/**
- * Tạo giao dịch ở trạng thái PENDING. `txnRef` là UNIQUE: trùng thì lỗi Prisma P2002 đi xuyên hàm truy vấn và service thử số kế tiếp.
- * @internal
- * @param {{ orderId: string, txnRef: string, amount: number, bankCode: string|null }} data
- */
-export const insertPayment = async ({ orderId, txnRef, amount, bankCode }, db = prisma) =>
-  new Payment(await db.payment.create({ data: { orderId, txnRef, amount, bankCode } }));
-
-/**
- * @returns {Promise<Payment|null>} Payment theo mã giao dịch của VNPay (`vnp_TxnRef`)
- * @internal
- */
-export const findPaymentByTxnRef = async (txnRef, db = prisma) => {
-  const row = await db.payment.findUnique({ where: { txnRef } });
-  return row && new Payment(row);
-};
-
-/**
- * ⭐ Ghi nhận THẤT BẠI NẾU giao dịch còn PENDING — một câu cập nhật có điều kiện.
- * @internal
- * @param {{ id: string, fields: { responseCode: string|null, providerTxnNo: string|null, rawData: object } }} params
- * @returns {Promise<number>} 1 nếu vừa ghi được, 0 nếu giao dịch đã được xử lý trước đó
- */
-export const markPaymentFailedIfPending = async ({ id, fields }, db = prisma) =>
-  (await db.payment.updateMany({
-    where: { id, status: 'PENDING' },
-    data: { status: 'FAILED', responseCode: fields.responseCode, providerTxnNo: fields.providerTxnNo, rawData: fields.rawData },
-  })).count;
-
-/**
- * ⭐ "GIÀNH" giao dịch: PENDING -> SUCCESS trong MỘT câu cập nhật có điều kiện. Hai IPN trùng nhau chạy cùng lúc: câu thứ hai
- * bị chặn chờ câu đầu commit rồi thấy status đã SUCCESS => count = 0 => dừng. Đây là cơ chế IDEMPOTENT của IPN.
- * @internal
- * @param {{ id: string, paidAt: Date, fields: { responseCode: string|null, providerTxnNo: string|null, bankCode?: string, rawData: object } }} params
- * @returns {Promise<number>} 1 nếu giành được, 0 nếu IPN khác đã xử lý
- */
-export const claimPaymentSuccess = async ({ id, paidAt, fields }, db = prisma) =>
-  (await db.payment.updateMany({
-    where: { id, status: 'PENDING' },
-    data: {
-      status: 'SUCCESS', responseCode: fields.responseCode, providerTxnNo: fields.providerTxnNo, bankCode: fields.bankCode, paidAt, rawData: fields.rawData,
-    },
-  })).count;
