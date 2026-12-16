@@ -113,11 +113,26 @@ function internalFunctions(file) {
   return out;
 }
 
-test('⭐ có hàm @internal trong các service (đề phòng regex quét sai làm test "qua" vì không thấy hàm nào)', () => {
-  const total = serviceFiles().flatMap((f) => internalFunctions(f));
-  assert.ok(total.length >= 40, 'chỉ thấy ' + total.length + ' hàm @internal');
+/** Các hàm `static async` (đọc / ghi bảng) của một file lớp thực thể (docs/04 v1.34): [{ name, params }]. */
+function entityQueryFunctions(file) {
+  const src = code(file);
+  const out = [];
+  for (const m of src.matchAll(/\bstatic\s+async\s+(\w+)\s*\(/g)) {
+    const open = m.index + m[0].length - 1;
+    let depth = 0; let close = open;
+    for (let i = open; i < src.length; i++) { if (src[i] === '(') depth++; else if (src[i] === ')' && --depth === 0) { close = i; break; } }
+    out.push({ name: m[1], params: src.slice(open + 1, close).trim() });
+  }
+  return out;
+}
+const entityFiles = () => files(join(SRC, 'entities')).filter((f) => basename(f) !== 'index.js');
+const entityName = (f) => basename(f).replace('.entity.js', '');
+
+test('⭐ có hàm truy vấn (@internal trong service HOẶC static async trong lớp thực thể) — đề phòng regex quét sai làm test "qua" vì không thấy hàm nào', () => {
+  const total = [...serviceFiles().flatMap((f) => internalFunctions(f)), ...entityFiles().flatMap((f) => entityQueryFunctions(f))];
+  assert.ok(total.length >= 40, 'chỉ thấy ' + total.length + ' hàm truy vấn');
   for (const n of ['insertTickets', 'releaseExpiredHeldTickets', 'insertOrder', 'claimPaymentSuccess', 'claimPendingAction', 'lockRoom']) {
-    assert.ok(total.some((f) => f.name === n), 'không thấy hàm @internal ' + n);
+    assert.ok(total.some((f) => f.name === n), 'không thấy hàm truy vấn ' + n + ' (ở service @internal hay thực thể static)');
   }
 });
 
@@ -144,13 +159,15 @@ test('⭐ hàm @internal chỉ được gọi trong file khai báo: không file 
   assert.deepEqual(offenders, []);
 });
 
-test('⭐ mọi hàm @internal có tham số cuối db = prisma (truyền tx khi trong transaction), trừ lockRoom(tx, roomId) vì tx là bắt buộc', () => {
+test('⭐ mọi hàm truy vấn (@internal trong service, static async trong thực thể) có tham số cuối db = prisma (truyền tx khi trong transaction), trừ lockRoom(tx, roomId) vì tx là bắt buộc', () => {
   const offenders = [];
-  for (const f of serviceFiles()) {
-    for (const fn of internalFunctions(f)) {
-      if (fn.name === 'lockRoom') { assert.equal(fn.params, 'tx, roomId'); continue; }
-      if (!/db = prisma\s*$/.test(fn.params)) offenders.push(serviceName(f) + '.' + fn.name + '(' + fn.params + ')');
-    }
+  const all = [
+    ...serviceFiles().flatMap((f) => internalFunctions(f).map((fn) => ({ owner: serviceName(f) + '.service', ...fn }))),
+    ...entityFiles().flatMap((f) => entityQueryFunctions(f).map((fn) => ({ owner: entityName(f) + '.entity', ...fn }))),
+  ];
+  for (const fn of all) {
+    if (fn.name === 'lockRoom') { assert.equal(fn.params, 'tx, roomId'); continue; }
+    if (!/db = prisma\s*$/.test(fn.params)) offenders.push(fn.owner + '.' + fn.name + '(' + fn.params + ')');
   }
   assert.deepEqual(offenders, []);
 });
@@ -252,11 +269,80 @@ test('⭐ occupiedSeatId CHỈ do ticket.service.js ghi / đọc trong src/ (c�
   assert.match(code(join(SRC, 'services', 'ticket.service.js')), /occupiedSeatId/);
 });
 
-test('entities/ (docs/04 v1.32): lớp thực thể chỉ chứa dữ liệu + hàm thuần — KHÔNG import Prisma / service / lib / config, không async', () => {
-  const entityFiles = files(join(SRC, 'entities'));
-  assert.ok(entityFiles.length >= 8, 'thiếu file trong entities/');
-  const bad = entityFiles.filter((f) => /from '(@prisma|\.\.\/(config|services|lib|controllers|routes|ai))|\bprisma\b|\basync\b|\bawait\b/.test(code(f))).map(rel);
+// ------------------------------------------------------------------ Lớp thực thể tự đọc / ghi bảng của mình (docs/04 mục 5.2, v1.34) ------------------------------------------------------------------
+
+// Mỗi lớp thực thể: bảng (accessor Prisma) nó ĐƯỢC truy vấn + service phụ trách thực thể đó. Lớp thực thể chỉ truy vấn bảng của chính nó.
+const ENTITY_OWNERS = {
+  showtime: { tables: ['showtime'], service: 'showtime' },
+  movie: { tables: ['movie'], service: 'movie' },
+  room: { tables: ['room'], service: 'room' },
+  seat: { tables: ['seat'], service: 'seat' },
+  ticket: { tables: ['ticket'], service: 'ticket' },
+  seatTypeSurcharge: { tables: ['seatTypeSurcharge'], service: 'pricing' },
+  priceRule: { tables: ['priceRule'], service: 'pricing' },
+  order: { tables: ['order', 'orderCombo'], service: 'order' },
+  payment: { tables: ['payment'], service: 'payment' },
+  promotion: { tables: ['promotion'], service: 'promotion' },
+  user: { tables: ['user'], service: 'user' },
+  emailCode: { tables: ['emailCode'], service: 'emailCode' },
+  refreshToken: { tables: ['refreshToken'], service: 'auth' },
+  chatSession: { tables: ['chatSession'], service: 'chat' },
+  chatMessage: { tables: ['chatMessage'], service: 'chat' },
+};
+// Thực thể ĐÃ chuyển hàm đọc / ghi từ service sang lớp thực thể (làm từng thực thể, thêm tên vào đây khi chuyển xong).
+// Với thực thể trong danh sách này: service phụ trách KHÔNG còn gọi prisma.<bảng> / tx.<bảng> / db.<bảng> cho bảng đó.
+const MIGRATED = [];
+// Service còn được gọi $queryRaw / $executeRaw (khóa tư vấn, SQL thô). Rút gọn dần khi chuyển lockRoom -> Room, lockUserOrders -> Order, SQL thô của vé -> Ticket.
+const RAW_SQL_SERVICES = ['order', 'showtime', 'ticket'];
+const TABLE_CALL = /\b(?:prisma|db|tx)\.(\w+)\.(?:find\w*|create\w*|update\w*|delete\w*|upsert|count|groupBy|aggregate)\b/g;
+
+test('entities/ (docs/04 v1.34): mỗi file thực thể được khai báo trong ENTITY_OWNERS; có thể import Prisma và dùng async, nhưng KHÔNG import service / controller / routes / ai / middlewares', () => {
+  const list = entityFiles();
+  assert.ok(list.length >= 14, 'thiếu file trong entities/');
+  assert.deepEqual(list.map(entityName).filter((n) => !ENTITY_OWNERS[n]), [], 'thực thể chưa được khai báo trong ENTITY_OWNERS');
+  const bad = list.filter((f) => /from '\.\.\/(services|controllers|routes|ai|middlewares|validators)\//.test(code(f))).map(rel);
   assert.deepEqual(bad, []);
+});
+
+test('⭐ lớp thực thể chỉ truy vấn bảng của CHÍNH NÓ (cần bảng khác thì service gọi service / thực thể tương ứng); không gọi $transaction (transaction là việc của service)', () => {
+  const offenders = [];
+  for (const f of entityFiles()) {
+    const owner = ENTITY_OWNERS[entityName(f)];
+    if (!owner) continue;
+    const src = code(f);
+    for (const m of src.matchAll(TABLE_CALL)) if (!owner.tables.includes(m[1])) offenders.push(entityName(f) + '.entity truy vấn bảng ' + m[1]);
+    if (/\$transaction/.test(src)) offenders.push(entityName(f) + '.entity gọi $transaction');
+  }
+  assert.deepEqual([...new Set(offenders)], []);
+});
+
+test('⭐ thực thể ĐÃ chuyển (MIGRATED): service phụ trách không còn truy vấn bảng đó bằng prisma / tx / db (mọi truy vấn nằm trong lớp thực thể)', () => {
+  for (const name of MIGRATED) assert.ok(ENTITY_OWNERS[name], 'MIGRATED có thực thể lạ: ' + name);
+  const offenders = [];
+  for (const name of MIGRATED) {
+    const { tables, service } = ENTITY_OWNERS[name];
+    assert.ok(entityQueryFunctions(join(SRC, 'entities', name + '.entity.js')).length > 0, name + ' đã MIGRATED nhưng lớp thực thể chưa có hàm static async nào');
+    const f = join(SRC, 'services', service + '.service.js');
+    for (const m of code(f).matchAll(TABLE_CALL)) if (tables.includes(m[1])) offenders.push(service + '.service còn truy vấn bảng ' + m[1] + ' (thực thể ' + name + ' đã chuyển)');
+  }
+  assert.deepEqual([...new Set(offenders)], []);
+});
+
+test('SQL thô ($queryRaw / $executeRaw) chỉ nằm trong lớp thực thể hoặc các service trong RAW_SQL_SERVICES (danh sách này chỉ được rút gọn, không được nới)', () => {
+  const offenders = serviceFiles()
+    .filter((f) => /\$(?:queryRaw|executeRaw)/.test(code(f)) && !RAW_SQL_SERVICES.includes(serviceName(f)) && !LEGACY_SERVICES.includes(serviceName(f)))
+    .map(rel);
+  assert.deepEqual(offenders, []);
+  const stale = RAW_SQL_SERVICES.filter((n) => !/\$(?:queryRaw|executeRaw)/.test(code(join(SRC, 'services', n + '.service.js'))));
+  assert.deepEqual(stale, [], 'đã hết SQL thô trong service này: xóa khỏi RAW_SQL_SERVICES');
+});
+
+test('⭐ controllers / routes / middlewares / validators / ai KHÔNG import lớp thực thể (chỉ service được dùng hàm truy vấn của thực thể)', () => {
+  const offenders = ['controllers', 'routes', 'middlewares', 'validators', 'ai']
+    .flatMap((d) => files(join(SRC, d)))
+    .filter((f) => /from '(?:\.\.\/)+entities\//.test(code(f)))
+    .map(rel);
+  assert.deepEqual(offenders, []);
 });
 
 test('vòng import showtime.service <-> seat.service (docs/04 v1.25) an toàn: không dùng import của nhau ở mức module (chỉ trong thân hàm)', () => {
