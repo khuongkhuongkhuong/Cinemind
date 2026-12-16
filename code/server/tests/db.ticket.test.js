@@ -8,8 +8,7 @@ process.env.NODE_ENV = 'test';
 const { prisma } = await import('../src/config/prisma.js');
 const { runInTransaction } = await import('../src/config/prisma.js');
 const ticketSvc = await import('../src/services/ticket.service.js');
-const orderSvc = await import('../src/services/order.service.js');
-const { Showtime, Ticket } = await import('../src/entities/index.js');
+const { Showtime, Ticket, Order } = await import('../src/entities/index.js');
 
 const minute = 60_000;
 const DAY = 24 * 60 * minute;
@@ -44,7 +43,7 @@ after(async () => {
 const future = () => new Date(Date.now() + 10 * minute);
 const past = () => new Date(Date.now() - minute);
 const mkOrder = async (who, { expiresAt = future(), status } = {}, db = prisma) => {
-  const id = await orderSvc.insertOrder({
+  const id = await Order.insertOrder({
     code: `DT${RUN}${process.pid}${n++}`.slice(-10), userId: who.id, source: 'WEB', expiresAt, seatTotal: 1, total: 1, ...(status && { status }),
   }, db);
   return db.order.findUnique({ where: { id } });
@@ -62,7 +61,7 @@ async function assertInvariant() {
   assert.equal(bad[0].n, 0, 'có vé vi phạm bất biến occupiedSeatId');
 }
 
-test('⭐ insertTickets: chèn TẤT CẢ trong một câu, trạng thái HELD, occupiedSeatId = seatId; trùng ghế -> P2002 đi xuyên (truy vấn nội bộ) và KHÔNG vé nào được chèn (tất cả hoặc không)', async () => {
+test('⭐ insertTickets: chèn TẤT CẢ trong một câu, trạng thái HELD, occupiedSeatId = seatId; trùng ghế -> P2002 đi xuyên (lớp thực thể) và KHÔNG vé nào được chèn (tất cả hoặc không)', async () => {
   await reset();
   const a = await mkOrder(user);
   const b = await mkOrder(other);

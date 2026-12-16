@@ -22,7 +22,7 @@ after(async () => {
   await prisma.$disconnect();
 });
 
-test('chatSession (truy vấn nội bộ): insertSession (ACTIVE, state rỗng) / getSessionById (null khi không có) / updateSessionState (giữ lastActiveAt nếu không truyền) / markSessionClosed', async () => {
+test('chatSession (lớp thực thể): insertSession (ACTIVE, state rỗng) / getSessionById (null khi không có) / updateSessionState (giữ lastActiveAt nếu không truyền) / markSessionClosed', async () => {
   const s = await ChatSession.insertSession(user.id);
   assert.deepEqual([s.userId, s.status, s.state], [user.id, 'ACTIVE', {}]);
   assert.equal((await ChatSession.getSessionById(s.id)).id, s.id);
@@ -60,7 +60,7 @@ test('⭐ claimPendingAction: 10 lần SONG SONG chỉ 1 lần nhận phần (co
   assert.equal(await ChatSession.claimPendingAction({ sessionId: '00000000-0000-4000-8000-000000000000', expectedLastActiveAt: expected, state: {}, lastActiveAt: expected }), 0);
 });
 
-test('chatMessage (truy vấn nội bộ): insertMessages / insertMessage ghi đúng; getRecentMessages lấy `take` tin MỚI NHẤT (mới -> cũ) của ĐÚNG phiên; getLastMessage; listVisibleMessages ẩn lượt gọi tool', async () => {
+test('chatMessage (lớp thực thể): insertMessages / insertMessage ghi đúng; getRecentMessages lấy `take` tin MỚI NHẤT (mới -> cũ) của ĐÚNG phiên; getLastMessage; listVisibleMessages ẩn lượt gọi tool', async () => {
   const s = await ChatSession.insertSession(user.id);
   const s2 = await ChatSession.insertSession(other.id);
   assert.equal(await ChatMessage.getLastMessage(s.id), null);

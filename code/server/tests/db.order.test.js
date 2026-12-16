@@ -6,8 +6,7 @@ import assert from 'node:assert/strict';
 process.env.NODE_ENV = 'test';
 const { prisma } = await import('../src/config/prisma.js');
 const { runInTransaction } = await import('../src/config/prisma.js');
-const orderSvc = await import('../src/services/order.service.js');
-const { Seat, Showtime } = await import('../src/entities/index.js');
+const { Seat, Showtime, Order } = await import('../src/entities/index.js');
 const comboSvc = await import('../src/services/combo.service.js');
 
 const minute = 60_000;
@@ -40,11 +39,11 @@ after(async () => {
 const future = () => new Date(Date.now() + 10 * minute);
 const past = () => new Date(Date.now() - minute);
 /**
- * Tạo đơn qua chính (truy vấn nội bộ) (`insertOrder`) rồi gắn vé. Vé ở trạng thái RELEASED (không chiếm ghế) để nhiều đơn của test này dùng chung nhãn A1.. mà không
+ * Tạo đơn qua chính (lớp thực thể) (`insertOrder`) rồi gắn vé. Vé ở trạng thái RELEASED (không chiếm ghế) để nhiều đơn của test này dùng chung nhãn A1.. mà không
  * vướng UNIQUE; việc chiếm ghế được kiểm riêng trong dao.ticket.test.js.
  */
 const mkOrder = async (who, { status, expiresAt = future(), labels = ['A1'] } = {}) => {
-  const id = await orderSvc.insertOrder({
+  const id = await Order.insertOrder({
     code: `DB${RUN}${process.pid}${n++}`.slice(-10), userId: who.id, source: 'WEB', expiresAt, seatTotal: 100_000, total: 100_000,
   });
   const o = await prisma.order.findUnique({ where: { id } });
@@ -58,17 +57,17 @@ test('insertOrder: tạo đơn (mặc định PENDING, chưa có suất — su�
   const o = await mkOrder(user, { labels: ['A1', 'A2'] });
   assert.equal(o.status, 'PENDING');
   assert.equal(o.source, 'WEB');
-  const detail = await orderSvc.getOrderDetail(o.id);
+  const detail = await Order.getOrderDetail(o.id);
   assert.deepEqual(detail.tickets.map((s) => [s.seatLabel, s.price]), [['A1', 50_000], ['A2', 50_000]]);
   assert.equal(detail.showtime, undefined); // Order không còn showtime
   assert.equal(detail.tickets[0].showtime.id, showtime.id); // suất lấy qua vé
-  assert.deepEqual({ ...(await orderSvc.getOrderOwner(o.id)) }, { userId: user.id });
-  assert.deepEqual(await orderSvc.findOrderStatus(o.id), { status: 'PENDING' });
-  assert.equal((await orderSvc.getOrderDetailByCode(o.code)).id, o.id);
+  assert.deepEqual({ ...(await Order.getOrderOwner(o.id)) }, { userId: user.id });
+  assert.deepEqual(await Order.findOrderStatus(o.id), { status: 'PENDING' });
+  assert.equal((await Order.getOrderDetailByCode(o.code)).id, o.id);
   for (const fn of ['getOrderDetail', 'getOrderOwner', 'findOrderStatus', 'getOrderDetailByCode']) {
-    assert.equal(await orderSvc[fn]('00000000-0000-4000-8000-000000000000'), null, fn);
+    assert.equal(await Order[fn]('00000000-0000-4000-8000-000000000000'), null, fn);
   }
-  assert.equal(await orderSvc.getOrderDetailByCode('KHONGCOMA'), null);
+  assert.equal(await Order.getOrderDetailByCode('KHONGCOMA'), null);
 });
 
 test('findActivePendingOrderIds: chỉ đơn PENDING CÒN HẠN của ĐÚNG user (không lấy đơn hết hạn, đã trả, đã hủy, của người khác); markOrdersCancelled chỉ đổi các đơn đã cho', async () => {
@@ -77,15 +76,15 @@ test('findActivePendingOrderIds: chỉ đơn PENDING CÒN HẠN của ĐÚNG use
   await mkOrder(user, { status: 'PAID' });
   await mkOrder(user, { status: 'CANCELLED' });
   const theirs = await mkOrder(other);
-  const ids = await orderSvc.findActivePendingOrderIds({ userId: user.id, now: new Date() });
+  const ids = await Order.findActivePendingOrderIds({ userId: user.id, now: new Date() });
   assert.ok(ids.includes(live.id));
   assert.ok(!ids.includes(theirs.id));
   const rows = await prisma.order.findMany({ where: { id: { in: ids } } });
   assert.ok(rows.every((o) => o.userId === user.id && o.status === 'PENDING' && o.expiresAt > new Date())); // đơn hết hạn / đã trả / đã hủy KHÔNG lọt vào
 
-  await orderSvc.markOrdersCancelled([live.id]);
-  assert.equal((await orderSvc.findOrderStatus(live.id)).status, 'CANCELLED');
-  assert.equal((await orderSvc.findOrderStatus(theirs.id)).status, 'PENDING');
+  await Order.markOrdersCancelled([live.id]);
+  assert.equal((await Order.findOrderStatus(live.id)).status, 'CANCELLED');
+  assert.equal((await Order.findOrderStatus(theirs.id)).status, 'PENDING');
 });
 
 test('⭐ cancelPendingOrderIfNotExpired: trả count — chỉ PENDING còn hạn; đơn đã PAID / hết hạn / đã hủy -> 0 và KHÔNG đổi; 10 lần song song chỉ 1 lần thắng', async () => {
@@ -93,14 +92,14 @@ test('⭐ cancelPendingOrderIfNotExpired: trả count — chỉ PENDING còn h�
   const paid = await mkOrder(user, { status: 'PAID' });
   const expired = await mkOrder(user, { expiresAt: past() });
   const now = new Date();
-  assert.equal(await orderSvc.cancelPendingOrderIfNotExpired({ orderId: paid.id, now }), 0);
-  assert.equal(await orderSvc.cancelPendingOrderIfNotExpired({ orderId: expired.id, now }), 0);
-  assert.equal((await orderSvc.findOrderStatus(paid.id)).status, 'PAID');
-  assert.equal((await orderSvc.findOrderStatus(expired.id)).status, 'PENDING'); // việc chuyển EXPIRED là của tác vụ dọn dẹp
+  assert.equal(await Order.cancelPendingOrderIfNotExpired({ orderId: paid.id, now }), 0);
+  assert.equal(await Order.cancelPendingOrderIfNotExpired({ orderId: expired.id, now }), 0);
+  assert.equal((await Order.findOrderStatus(paid.id)).status, 'PAID');
+  assert.equal((await Order.findOrderStatus(expired.id)).status, 'PENDING'); // việc chuyển EXPIRED là của tác vụ dọn dẹp
 
-  const counts = await Promise.all(Array.from({ length: 10 }, () => orderSvc.cancelPendingOrderIfNotExpired({ orderId: pending.id, now })));
+  const counts = await Promise.all(Array.from({ length: 10 }, () => Order.cancelPendingOrderIfNotExpired({ orderId: pending.id, now })));
   assert.equal(counts.filter((c) => c === 1).length, 1);
-  assert.equal((await orderSvc.findOrderStatus(pending.id)).status, 'CANCELLED');
+  assert.equal((await Order.findOrderStatus(pending.id)).status, 'CANCELLED');
 });
 
 test('⭐ listStalePendingOrderIds / markOrderExpiredIfStale: chỉ đơn PENDING QUÁ HẠN; đơn đã PAID (dù quá hạn) hay còn hạn KHÔNG bị đụng; chỉ một lần chuyển EXPIRED thành công', async () => {
@@ -108,16 +107,16 @@ test('⭐ listStalePendingOrderIds / markOrderExpiredIfStale: chỉ đơn PENDIN
   const paidLate = await mkOrder(user, { expiresAt: past(), status: 'PAID' });
   const fresh = await mkOrder(user);
   const now = new Date();
-  const ids = await orderSvc.listStalePendingOrderIds({ now });
+  const ids = await Order.listStalePendingOrderIds({ now });
   assert.ok(ids.includes(stale.id));
   assert.ok(!ids.includes(paidLate.id) && !ids.includes(fresh.id));
 
-  assert.equal(await orderSvc.markOrderExpiredIfStale({ orderId: paidLate.id, now }), 0); // IPN vừa xác nhận: không ghi đè
-  assert.equal((await orderSvc.findOrderStatus(paidLate.id)).status, 'PAID');
-  assert.equal(await orderSvc.markOrderExpiredIfStale({ orderId: fresh.id, now }), 0);
-  const counts = await Promise.all(Array.from({ length: 5 }, () => orderSvc.markOrderExpiredIfStale({ orderId: stale.id, now })));
+  assert.equal(await Order.markOrderExpiredIfStale({ orderId: paidLate.id, now }), 0); // IPN vừa xác nhận: không ghi đè
+  assert.equal((await Order.findOrderStatus(paidLate.id)).status, 'PAID');
+  assert.equal(await Order.markOrderExpiredIfStale({ orderId: fresh.id, now }), 0);
+  const counts = await Promise.all(Array.from({ length: 5 }, () => Order.markOrderExpiredIfStale({ orderId: stale.id, now })));
   assert.equal(counts.filter((c) => c === 1).length, 1);
-  assert.equal((await orderSvc.findOrderStatus(stale.id)).status, 'EXPIRED');
+  assert.equal((await Order.findOrderStatus(stale.id)).status, 'EXPIRED');
 });
 
 test('touchPendingOrder: chỉ chiếm được đơn PENDING còn hạn (trả 1); đơn hết hạn / đã trả -> 0', async () => {
@@ -125,9 +124,9 @@ test('touchPendingOrder: chỉ chiếm được đơn PENDING còn hạn (trả 
   const expired = await mkOrder(user, { expiresAt: past() });
   const paid = await mkOrder(user, { status: 'PAID' });
   const now = new Date();
-  assert.equal(await orderSvc.touchPendingOrder({ orderId: live.id, now }), 1);
-  assert.equal(await orderSvc.touchPendingOrder({ orderId: expired.id, now }), 0);
-  assert.equal(await orderSvc.touchPendingOrder({ orderId: paid.id, now }), 0);
+  assert.equal(await Order.touchPendingOrder({ orderId: live.id, now }), 1);
+  assert.equal(await Order.touchPendingOrder({ orderId: expired.id, now }), 0);
+  assert.equal(await Order.touchPendingOrder({ orderId: paid.id, now }), 0);
 });
 
 test('"vé của tôi": countOrdersOfUser + findOrdersOfUser lọc đúng user và trạng thái, mới nhất trước, phân trang, kèm ghế và suất', async () => {
@@ -138,36 +137,36 @@ test('"vé của tôi": countOrdersOfUser + findOrdersOfUser lọc đúng user v
   await mkOrder(user, { status: 'CANCELLED' });
   await mkOrder(other, { status: 'PAID' });
   const filter = { userId: user.id, status: 'PAID' };
-  assert.equal(await orderSvc.countOrdersOfUser(filter), 2);
-  const rows = await orderSvc.findOrdersOfUser(filter, { skip: 0, take: 10 });
+  assert.equal(await Order.countOrdersOfUser(filter), 2);
+  const rows = await Order.findOrdersOfUser(filter, { skip: 0, take: 10 });
   assert.deepEqual(rows.map((r) => r.id), [p2.id, p1.id]); // mới nhất trước
   assert.deepEqual(rows[0].tickets.map((s) => s.seatLabel), ['A1', 'A2']);
   assert.ok(rows[0].tickets[0].showtime.movie.title && rows[0].tickets[0].showtime.room.cinema.name);
-  assert.deepEqual((await orderSvc.findOrdersOfUser(filter, { skip: 1, take: 1 })).map((r) => r.id), [p1.id]);
-  assert.equal(await orderSvc.countOrdersOfUser({ userId: user.id, status: 'REFUNDED' }), 0);
+  assert.deepEqual((await Order.findOrdersOfUser(filter, { skip: 1, take: 1 })).map((r) => r.id), [p1.id]);
+  assert.equal(await Order.countOrdersOfUser({ userId: user.id, status: 'REFUNDED' }), 0);
 });
 
 test('tính lại tiền: getOrderForRecalc / getOrderLines đọc đủ dòng; updateOrderTotals ghi đúng; setOrderPromotion gắn và gỡ mã', async () => {
   const o = await mkOrder(user, { labels: ['A1', 'A2'] });
-  const full = await orderSvc.getOrderForRecalc(o.id);
+  const full = await Order.getOrderForRecalc(o.id);
   assert.equal(full.tickets.length, 2);
   assert.ok(Array.isArray(full.combos) && full.promotion === null);
-  assert.equal((await orderSvc.getOrderLines(o.id)).tickets.length, 2);
+  assert.equal((await Order.getOrderLines(o.id)).tickets.length, 2);
 
-  await orderSvc.updateOrderTotals(o.id, { seatTotal: 100_000, comboTotal: 70_000, discount: 17_000, promotionId: null, total: 153_000 });
-  const after = await orderSvc.findOrderStatus(o.id);
+  await Order.updateOrderTotals(o.id, { seatTotal: 100_000, comboTotal: 70_000, discount: 17_000, promotionId: null, total: 153_000 });
+  const after = await Order.findOrderStatus(o.id);
   assert.equal(after.status, 'PENDING');
   const row = await prisma.order.findUnique({ where: { id: o.id } });
   assert.deepEqual([row.comboTotal, row.discount, row.total], [70_000, 17_000, 153_000]);
 
   const promo = await prisma.promotion.findFirst();
-  await orderSvc.setOrderPromotion(o.id, promo.id);
-  assert.equal((await orderSvc.getOrderForRecalc(o.id)).promotion.code, promo.code);
-  await orderSvc.setOrderPromotion(o.id, null);
-  assert.equal((await orderSvc.getOrderForRecalc(o.id)).promotion, null);
+  await Order.setOrderPromotion(o.id, promo.id);
+  assert.equal((await Order.getOrderForRecalc(o.id)).promotion.code, promo.code);
+  await Order.setOrderPromotion(o.id, null);
+  assert.equal((await Order.getOrderForRecalc(o.id)).promotion, null);
 });
 
-test('combo (truy vấn nội bộ): findActiveCombosByIds bỏ combo ngừng bán / không tồn tại; deleteCombosOfOrder chỉ xóa của MỘT đơn; insertOrderCombos ghi giá đã chốt', async () => {
+test('combo (lớp thực thể): findActiveCombosByIds bỏ combo ngừng bán / không tồn tại; deleteCombosOfOrder chỉ xóa của MỘT đơn; insertOrderCombos ghi giá đã chốt', async () => {
   const mkCombo = (tag, isActive) => prisma.combo.create({ data: { name: `TestCombo-${RUN}-${tag}`, price: 50_000, isActive } });
   const on = await mkCombo('on', true);
   const off = await mkCombo('off', false);
@@ -175,16 +174,16 @@ test('combo (truy vấn nội bộ): findActiveCombosByIds bỏ combo ngừng b�
   assert.deepEqual(found.map((c) => c.id), [on.id]);
 
   const a = await mkOrder(user); const b = await mkOrder(other);
-  await orderSvc.insertOrderCombos({ orderId: a.id, items: [{ comboId: on.id, quantity: 2, unitPrice: 45_000 }] });
-  await orderSvc.insertOrderCombos({ orderId: b.id, items: [{ comboId: on.id, quantity: 1, unitPrice: 50_000 }] });
+  await Order.insertOrderCombos({ orderId: a.id, items: [{ comboId: on.id, quantity: 2, unitPrice: 45_000 }] });
+  await Order.insertOrderCombos({ orderId: b.id, items: [{ comboId: on.id, quantity: 1, unitPrice: 50_000 }] });
   const lineA = await prisma.orderCombo.findFirst({ where: { orderId: a.id } });
   assert.deepEqual([lineA.quantity, lineA.unitPrice], [2, 45_000]); // giá CHỐT, không phải giá hiện tại của combo
-  await orderSvc.deleteCombosOfOrder(a.id);
+  await Order.deleteCombosOfOrder(a.id);
   assert.equal(await prisma.orderCombo.count({ where: { orderId: a.id } }), 0);
   assert.equal(await prisma.orderCombo.count({ where: { orderId: b.id } }), 1); // đơn khác nguyên vẹn
 });
 
-test('Seat (thực thể): findSeatsInRoom chỉ trả ghế thuộc ĐÚNG phòng; showtime (truy vấn nội bộ): getShowtimeById trả suất thô hoặc null', async () => {
+test('Seat (thực thể): findSeatsInRoom chỉ trả ghế thuộc ĐÚNG phòng; showtime (lớp thực thể): getShowtimeById trả suất thô hoặc null', async () => {
   const foreign = await prisma.seat.findFirst({ where: { roomId: { not: room.id } } });
   const found = await Seat.findSeatsInRoom({ roomId: room.id, seatIds: [seatId('A1'), seatId('A2'), foreign.id] });
   assert.deepEqual(found.map((s) => `${s.row}${s.number}`).sort(), ['A1', 'A2']);

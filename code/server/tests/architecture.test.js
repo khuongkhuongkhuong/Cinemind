@@ -240,11 +240,13 @@ test('⭐ bất biến IPN: MỌI bước của order.markPaid và của transac
   const branch = pay.slice(pay.indexOf('const marked = await runInTransaction'), pay.indexOf('return marked ?'));
   assert.ok(/claimPaymentSuccess\([^;]*\btx\)/.test(branch) && /markRefundPending\([^;]*\btx\)/.test(branch), 'nhánh REFUND_PENDING phải dùng tx');
 
-  // (3) Chỉ order.service gọi markOrderPaid; chỉ payment.service gọi orderService.markPaid
-  assert.deepEqual(files(join(SRC, 'services')).filter((f) => !f.endsWith('order.service.js') && /markOrderPaid/.test(code(f))).map(rel), []);
+  // (3) markOrderPaid được ĐỊNH NGHĨA ở order.entity.js (câu UPDATE) và chỉ order.service gọi nó; chỉ payment.service gọi orderService.markPaid
+  assert.deepEqual(files(SRC).filter((f) => !/order\.(service|entity)\.js$/.test(f) && /markOrderPaid/.test(code(f))).map(rel), []);
+  assert.match(code(join(SRC, 'services', 'order.service.js')), /Order\.markOrderPaid\(/);
+  assert.doesNotMatch(code(join(SRC, 'services', 'order.service.js')), /status:\s*'PAID'/); // service không tự ghi PAID
   assert.deepEqual(files(SRC).filter((f) => !f.endsWith('payment.service.js') && !f.endsWith('order.service.js') && /\bmarkPaid\(/.test(code(f))).map(rel), []);
-  // Không nơi nào ngoài order.service.js được GHI trạng thái PAID (đọc / lọc theo PAID ở report... thì bình thường).
-  const writers = files(SRC).filter((f) => !f.endsWith('order.service.js') && /data:\s*\{[^}]*status:\s*'PAID'/.test(code(f))).map(rel);
+  // Không nơi nào ngoài order.entity.js (markOrderPaid) được GHI trạng thái PAID (đọc / lọc theo PAID ở report... thì bình thường).
+  const writers = files(SRC).filter((f) => !f.endsWith('order.entity.js') && /data:\s*\{[^}]*status:\s*'PAID'/.test(code(f))).map(rel);
   assert.deepEqual(writers, []);
 });
 
@@ -291,9 +293,9 @@ const ENTITY_OWNERS = {
 };
 // Thực thể ĐÃ chuyển hàm đọc / ghi từ service sang lớp thực thể (làm từng thực thể, thêm tên vào đây khi chuyển xong).
 // Với thực thể trong danh sách này: service phụ trách KHÔNG còn gọi prisma.<bảng> / tx.<bảng> / db.<bảng> cho bảng đó.
-const MIGRATED = ['seat', 'seatTypeSurcharge', 'priceRule', 'movie', 'room', 'user', 'emailCode', 'refreshToken', 'chatSession', 'chatMessage', 'payment', 'promotion', 'showtime', 'ticket'];
-// Service còn được gọi $queryRaw / $executeRaw (khóa tư vấn, SQL thô). Rút gọn dần khi chuyển lockUserOrders -> Order, (lockRoom -> Room, SQL thô của vé -> Ticket đã chuyển).
-const RAW_SQL_SERVICES = ['order'];
+const MIGRATED = ['seat', 'seatTypeSurcharge', 'priceRule', 'movie', 'room', 'user', 'emailCode', 'refreshToken', 'chatSession', 'chatMessage', 'payment', 'promotion', 'showtime', 'ticket', 'order'];
+// Service còn được gọi $queryRaw / $executeRaw (khóa tư vấn, SQL thô). Đã rỗng: lockRoom -> Room, lockUserOrders -> Order, SQL thô của vé -> Ticket. Chỉ được rút gọn, không được nới.
+const RAW_SQL_SERVICES = [];
 const TABLE_CALL = /\b(?:prisma|db|tx)\.(\w+)\.(?:find\w*|create\w*|update\w*|delete\w*|upsert|count|groupBy|aggregate)\b/g;
 
 test('entities/ (docs/04 v1.34): mỗi file thực thể được khai báo trong ENTITY_OWNERS; có thể import Prisma và dùng async, nhưng KHÔNG import service / controller / routes / ai / middlewares', () => {

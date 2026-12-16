@@ -1,5 +1,5 @@
 // Truy vấn nội bộ của lịch chiếu và ghế (showtime / seat / movie / room / cinema).
-// Mỗi hàm (truy vấn nội bộ) là một thao tác truy vấn: test kiểm ĐÚNG điều kiện của từng câu. Cần dữ liệu mẫu: chạy `npm run db:seed` trước.
+// Mỗi hàm (lớp thực thể) là một thao tác truy vấn: test kiểm ĐÚNG điều kiện của từng câu. Cần dữ liệu mẫu: chạy `npm run db:seed` trước.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -178,7 +178,7 @@ test('⭐ service sửa suất: chuyển sang PHÒNG KHÁC mà trùng giờ vớ
   }
 });
 
-test('movie / room / cinema (truy vấn nội bộ): đọc đúng, trả null khi không có; rạp đã TẮT coi như không có', async () => {
+test('movie / room / cinema (lớp thực thể): đọc đúng, trả null khi không có; rạp đã TẮT coi như không có', async () => {
   assert.equal((await movieSvc.getMovieById(movie.id)).title, movie.title);
   assert.equal(await movieSvc.movieExists(movie.id), true);
   assert.equal(await movieSvc.getMovieById(NOEXIST), null);

@@ -1,4 +1,4 @@
-// Tầng (truy vấn nội bộ) (docs/04 mục 5.2): transaction dùng chung, tham số cuối `db` (truyền tx), lỗi CSDL đi xuyên qua (truy vấn nội bộ),
+// Tầng (lớp thực thể) (docs/04 mục 5.2): transaction dùng chung, tham số cuối `db` (truyền tx), lỗi CSDL đi xuyên qua (lớp thực thể),
 // cập nhật có điều kiện trả count. Cần dữ liệu mẫu: chạy `npm run db:seed` trước.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,7 +10,7 @@ const { runInTransaction } = await import('../src/config/prisma.js');
 
 const userSvc = await import('../src/services/user.service.js');
 const { createOrder } = await import('./helpers/orders.js');
-const { PriceRule, SeatTypeSurcharge, Room, RefreshToken } = await import('../src/entities/index.js');
+const { PriceRule, SeatTypeSurcharge, Room, RefreshToken, Order } = await import('../src/entities/index.js');
 
 const RUN = Date.now();
 const email = (tag) => `test-dao-${RUN}-${tag}@example.com`;
@@ -18,7 +18,7 @@ const hash = (s) => createHash('sha256').update(s).digest('hex');
 let user;
 
 before(async () => {
-  user = await userSvc.createUser({ email: email('main'), passwordHash: 'x', fullName: 'Test (truy vấn nội bộ)', phone: null });
+  user = await userSvc.createUser({ email: email('main'), passwordHash: 'x', fullName: 'Test (lớp thực thể)', phone: null });
 });
 after(async () => {
   await prisma.refreshToken.deleteMany({ where: { userId: user.id } });
@@ -45,7 +45,7 @@ test('runInTransaction: commit khi không lỗi và trả về giá trị của 
   assert.equal((await userSvc.getUserById(user.id)).fullName, 'Đã đổi tên');
 });
 
-test('⭐ lỗi CSDL đi xuyên qua (truy vấn nội bộ) (truy vấn nội bộ không ném AppError): trùng email -> P2002 để service dịch', async () => {
+test('⭐ lỗi CSDL đi xuyên qua (lớp thực thể) (truy vấn nội bộ không ném AppError): trùng email -> P2002 để service dịch', async () => {
   const err = await userSvc.createUser({ email: email('main'), passwordHash: 'x', fullName: 'Trùng', phone: null }).then(() => null, (e) => e);
   assert.equal(err.code, 'P2002');
   assert.equal(err.name === 'AppError', false);
@@ -86,7 +86,7 @@ test('⭐ revokeIfValid: cập nhật có điều kiện trả count — 10 lầ
   assert.equal(await RefreshToken.revokeIfValid({ tokenHash: hash('khong-co'), now: new Date() }), 0);
 });
 
-test('refreshToken (truy vấn nội bộ): findToken (KHÔNG kèm user — user thuộc user.service); revokeToken / revokeAllOfUser chỉ đụng token còn hiệu lực của đúng user', async () => {
+test('refreshToken (lớp thực thể): findToken (KHÔNG kèm user — user thuộc user.service); revokeToken / revokeAllOfUser chỉ đụng token còn hiệu lực của đúng user', async () => {
   const other = await userSvc.createUser({ email: email('other'), passwordHash: 'x', fullName: 'Người khác', phone: null });
   const future = new Date(Date.now() + 60_000);
   await RefreshToken.insertRefreshToken({ userId: user.id, tokenHash: hash('a'), expiresAt: future });
@@ -105,7 +105,7 @@ test('refreshToken (truy vấn nội bộ): findToken (KHÔNG kèm user — user
   assert.equal((await RefreshToken.findToken(hash('c'))).revokedAt, null); // token của người khác nguyên vẹn
 });
 
-test('user / priceRule / surcharge (truy vấn nội bộ): đọc đúng, trả null khi không có', async () => {
+test('user / priceRule / surcharge (lớp thực thể): đọc đúng, trả null khi không có', async () => {
   assert.equal((await userSvc.findUserByEmail(email('main'))).id, user.id);
   assert.deepEqual(await userSvc.getAccountState({ userId: user.id }), { role: 'USER', isActive: true });
   assert.equal(await userSvc.getAccountState({ userId: '00000000-0000-4000-8000-000000000000' }), null);
@@ -130,21 +130,21 @@ test('⭐ order.dao: checkInIfNotUsed trả count — 10 lần SONG SONG chỉ 1
   const paid = await mk('p', 'PAID');
   const pending = await mk('n', 'PENDING');
   try {
-    const found = await orderSvc.findOrderByCode(paid.code);
+    const found = await Order.findOrderByCode(paid.code);
     assert.equal(found.id, paid.id);
     assert.equal(found.tickets[0].showtime.status, 'OPEN'); // suất nằm ở vé; trạng thái suất cần cho luật check-in
     assert.ok(found.tickets[0].showtime.movie.title && Array.isArray(found.tickets));
-    assert.equal(await orderSvc.findOrderByCode('KHONGCOMA'), null);
-    assert.equal((await orderSvc.getOrderById(paid.id)).code, paid.code);
-    assert.equal((await orderSvc.getOrderDetail(paid.id)).tickets[0].showtime.room.cinema.name.length > 0, true);
+    assert.equal(await Order.findOrderByCode('KHONGCOMA'), null);
+    assert.equal((await Order.getOrderById(paid.id)).code, paid.code);
+    assert.equal((await Order.getOrderDetail(paid.id)).tickets[0].showtime.room.cinema.name.length > 0, true);
 
     const now = new Date();
-    const counts = await Promise.all(Array.from({ length: 10 }, () => orderSvc.checkInIfNotUsed({ orderId: paid.id, staffId: user.id, now })));
+    const counts = await Promise.all(Array.from({ length: 10 }, () => Order.checkInIfNotUsed({ orderId: paid.id, staffId: user.id, now })));
     assert.equal(counts.filter((c) => c === 1).length, 1);
     assert.equal(counts.filter((c) => c === 0).length, 9);
-    const after = await orderSvc.getOrderById(paid.id);
+    const after = await Order.getOrderById(paid.id);
     assert.equal(after.checkedInById, user.id);
-    assert.equal(await orderSvc.checkInIfNotUsed({ orderId: pending.id, staffId: user.id, now }), 0); // chưa thanh toán
+    assert.equal(await Order.checkInIfNotUsed({ orderId: pending.id, staffId: user.id, now }), 0); // chưa thanh toán
   } finally {
     await prisma.order.deleteMany({ where: { id: { in: [paid.id, pending.id] } } });
   }

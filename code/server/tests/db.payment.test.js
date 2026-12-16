@@ -6,8 +6,7 @@ import assert from 'node:assert/strict';
 
 process.env.NODE_ENV = 'test';
 const { prisma } = await import('../src/config/prisma.js');
-const { Payment, Showtime } = await import('../src/entities/index.js');
-const orderSvc = await import('../src/services/order.service.js');
+const { Payment, Showtime, Order } = await import('../src/entities/index.js');
 const promotionSvc = await import('../src/services/promotion.service.js');
 const userSvc = await import('../src/services/user.service.js');
 
@@ -43,7 +42,7 @@ after(async () => {
 
 // Vé RELEASED (không chiếm ghế): test này chỉ kiểm câu lệnh của payment / order; việc chiếm / bán ghế kiểm ở dao.ticket.test.js.
 const mkOrder = async (who, labels = ['A1'], extra = {}) => {
-  const id = await orderSvc.insertOrder({
+  const id = await Order.insertOrder({
     code: `DP${RUN}${process.pid}${n++}`.slice(-10), userId: who.id, source: 'WEB', expiresAt: future(), seatTotal: 100_000, total: 100_000, ...extra,
   });
   const o = await prisma.order.findUnique({ where: { id } });
@@ -55,7 +54,7 @@ const mkOrder = async (who, labels = ['A1'], extra = {}) => {
 const mkPayment = (order, extra = {}) => Payment.insertPayment({ orderId: order.id, txnRef: `${order.code}-1`, amount: order.total, bankCode: null, ...extra });
 const FIELDS = { responseCode: '00', providerTxnNo: '14000001', bankCode: 'NCB', rawData: { vnp_TxnRef: 'x' } };
 
-test('payment (truy vấn nội bộ): insertPayment (PENDING) + countPaymentsOfOrder + findPaymentByTxnRef; trùng txnRef -> P2002 đi xuyên (truy vấn nội bộ)', async () => {
+test('payment (lớp thực thể): insertPayment (PENDING) + countPaymentsOfOrder + findPaymentByTxnRef; trùng txnRef -> P2002 đi xuyên (lớp thực thể)', async () => {
   const o = await mkOrder(user);
   assert.equal(await Payment.countPaymentsOfOrder(o.id), 0);
   const p = await mkPayment(o, { bankCode: 'NCB' });
@@ -109,14 +108,14 @@ test('⭐ claimPaymentSuccess: bankCode không gửi (undefined) thì GIỮ bank
   assert.deepEqual([failed.status, failed.responseCode, failed.providerTxnNo], ['FAILED', '24', '7']);
 });
 
-test('order (truy vấn nội bộ) (thanh toán): getOrderById đọc đơn thô; setOrderStatus đổi trạng thái; markOrderPaid ghi PAID + paidAt', async () => {
+test('order (lớp thực thể) (thanh toán): getOrderById đọc đơn thô; setOrderStatus đổi trạng thái; markOrderPaid ghi PAID + paidAt', async () => {
   const o = await mkOrder(user, ['A1', 'A2']);
-  assert.equal((await orderSvc.getOrderById(o.id)).code, o.code);
-  assert.equal(await orderSvc.getOrderById('00000000-0000-4000-8000-000000000000'), null);
-  await orderSvc.setOrderStatus(o.id, 'REFUND_PENDING');
-  assert.equal((await orderSvc.findOrderStatus(o.id)).status, 'REFUND_PENDING');
+  assert.equal((await Order.getOrderById(o.id)).code, o.code);
+  assert.equal(await Order.getOrderById('00000000-0000-4000-8000-000000000000'), null);
+  await Order.setOrderStatus(o.id, 'REFUND_PENDING');
+  assert.equal((await Order.findOrderStatus(o.id)).status, 'REFUND_PENDING');
   const at = new Date('2026-11-01T03:00:00Z');
-  await orderSvc.markOrderPaid(o.id, at);
+  await Order.markOrderPaid(o.id, at);
   const row = await prisma.order.findUnique({ where: { id: o.id } });
   assert.deepEqual([row.status, row.paidAt.getTime()], ['PAID', at.getTime()]);
 });
