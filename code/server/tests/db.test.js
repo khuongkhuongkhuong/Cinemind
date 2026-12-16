@@ -11,7 +11,7 @@ const { lockRoom } = await import('../src/services/showtime.service.js');
 const userSvc = await import('../src/services/user.service.js');
 const { createOrder } = await import('./helpers/orders.js');
 const authSvc = await import('../src/services/auth.service.js');
-const { findPriceRule, getAllSurcharges } = await import('../src/services/pricing.service.js');
+const { PriceRule, SeatTypeSurcharge } = await import('../src/entities/index.js');
 
 const RUN = Date.now();
 const email = (tag) => `test-dao-${RUN}-${tag}@example.com`;
@@ -114,9 +114,9 @@ test('user / priceRule / surcharge (truy vấn nội bộ): đọc đúng, trả
   await userSvc.setPassword({ userId: user.id, passwordHash: 'hash-moi' });
   assert.equal((await userSvc.getUserById(user.id)).passwordHash, 'hash-moi');
 
-  const rule = await findPriceRule({ format: 'F2D', dayType: 'WEEKDAY' });
+  const rule = await PriceRule.findPriceRule({ format: 'F2D', dayType: 'WEEKDAY' });
   assert.equal(rule.basePrice, 75_000);
-  const surcharges = await getAllSurcharges();
+  const surcharges = await SeatTypeSurcharge.getAllSurcharges();
   assert.deepEqual(surcharges.map((s) => s.seatType).sort(), ['COUPLE', 'STANDARD', 'VIP']);
 });
 

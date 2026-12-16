@@ -7,7 +7,7 @@ process.env.NODE_ENV = 'test';
 const { prisma } = await import('../src/config/prisma.js');
 const { runInTransaction } = await import('../src/config/prisma.js');
 const orderSvc = await import('../src/services/order.service.js');
-const seatSvc = await import('../src/services/seat.service.js');
+const { Seat } = await import('../src/entities/index.js');
 const showtimeSvc = await import('../src/services/showtime.service.js');
 const comboSvc = await import('../src/services/combo.service.js');
 
@@ -185,9 +185,9 @@ test('combo (truy vấn nội bộ): findActiveCombosByIds bỏ combo ngừng b�
   assert.equal(await prisma.orderCombo.count({ where: { orderId: b.id } }), 1); // đơn khác nguyên vẹn
 });
 
-test('seat (truy vấn nội bộ): findSeatsInRoom chỉ trả ghế thuộc ĐÚNG phòng; showtime (truy vấn nội bộ): getShowtimeById trả suất thô hoặc null', async () => {
+test('Seat (thực thể): findSeatsInRoom chỉ trả ghế thuộc ĐÚNG phòng; showtime (truy vấn nội bộ): getShowtimeById trả suất thô hoặc null', async () => {
   const foreign = await prisma.seat.findFirst({ where: { roomId: { not: room.id } } });
-  const found = await seatSvc.findSeatsInRoom({ roomId: room.id, seatIds: [seatId('A1'), seatId('A2'), foreign.id] });
+  const found = await Seat.findSeatsInRoom({ roomId: room.id, seatIds: [seatId('A1'), seatId('A2'), foreign.id] });
   assert.deepEqual(found.map((s) => `${s.row}${s.number}`).sort(), ['A1', 'A2']);
   assert.equal((await showtimeSvc.getShowtimeById(showtime.id)).roomId, room.id);
   assert.equal(await showtimeSvc.getShowtimeById('00000000-0000-4000-8000-000000000000'), null);

@@ -1,4 +1,3 @@
-import { prisma } from '../config/prisma.js';
 import { Seat } from '../entities/index.js';
 import { AppError } from '../utils/AppError.js';
 import { toVnClock } from '../lib/time.js';
@@ -18,7 +17,7 @@ async function loadSeatMap({ showtimeId }) {
   const showtime = await loadShowtime({ showtimeId, withDetail: true });
   const now = new Date();
   const [seats, statuses] = await Promise.all([
-    getSeatsOfRoom(showtime.roomId),
+    Seat.getSeatsOfRoom(showtime.roomId),
     getSeatStatuses({ showtimeId, now }),
   ]);
   const { seats: priced } = await priceSeats({ basePrice: showtime.basePrice, seats });
@@ -86,7 +85,7 @@ export function buildTemplateSeats(template) {
  */
 export async function createSeatsForRoom({ roomId, template }, db) {
   const seats = buildTemplateSeats(template).map((s) => ({ ...s, roomId }));
-  return (await insertSeats(seats, db)).count;
+  return (await Seat.insertSeats(seats, db)).count;
 }
 
 /**
@@ -94,7 +93,7 @@ export async function createSeatsForRoom({ roomId, template }, db) {
  * @param {string} roomId
  * @param {object} [db]
  */
-export const removeSeatsOfRoom = (roomId, db) => deleteSeatsOfRoom(roomId, db);
+export const removeSeatsOfRoom = (roomId, db) => Seat.deleteSeatsOfRoom(roomId, db);
 
 /**
  * Tổng số ghế (kể cả ghế hỏng) của một phòng.
@@ -102,7 +101,7 @@ export const removeSeatsOfRoom = (roomId, db) => deleteSeatsOfRoom(roomId, db);
  * @param {object} [db]
  * @returns {Promise<number>}
  */
-export const countSeatsOfRoom = async (roomId, db) => (await getSeatsOfRoom(roomId, db)).length;
+export const countSeatsOfRoom = async (roomId, db) => (await Seat.getSeatsOfRoom(roomId, db)).length;
 
 /**
  * Số ghế DÙNG ĐƯỢC (chưa hỏng) của mỗi phòng.
@@ -110,10 +109,7 @@ export const countSeatsOfRoom = async (roomId, db) => (await getSeatsOfRoom(room
  * @param {object} [db]
  * @returns {Promise<Map<string, number>>} roomId -> số ghế
  */
-export async function countActiveSeatsByRoom(roomIds, db = prisma) {
-  const rows = await db.seat.groupBy({ by: ['roomId'], where: { roomId: { in: roomIds }, isActive: true }, _count: { _all: true } });
-  return new Map(rows.map((c) => [c.roomId, c._count._all]));
-}
+export const countActiveSeatsByRoom = (roomIds, db) => Seat.countActiveSeatsByRoom(roomIds, db);
 
 /**
  * Ghế khách chọn, đã kiểm tra hợp lệ để GIỮ GHẾ: thuộc phòng, không hỏng, ghế đôi đủ cặp (BR-05).
@@ -122,7 +118,7 @@ export async function countActiveSeatsByRoom(roomIds, db = prisma) {
  * @throws {AppError} NOT_FOUND | SEAT_UNAVAILABLE | COUPLE_SEAT_INCOMPLETE
  */
 export async function getSeatsForBooking({ roomId, seatIds }) {
-  const seats = await findSeatsInRoom({ roomId, seatIds });
+  const seats = await Seat.findSeatsInRoom({ roomId, seatIds });
   if (seats.length !== seatIds.length) {
     throw new AppError('NOT_FOUND', { message: 'Có ghế không thuộc phòng chiếu của suất này.' });
   }
@@ -263,30 +259,3 @@ export async function previewHold({ showtimeId, seatIds }) {
     totalPrice: (await priceSeats({ basePrice, seats: chosen.map((s) => ({ id: s.id, type: s.type, pairCode: s.pairCode })) })).total,
   };
 }
-
-// =============================================================================================
-// TRUY VẤN NỘI BỘ (@internal) — bảng Seat. Mỗi hàm MỘT thao tác đọc / ghi; chỉ file này gọi chúng (docs/04 v1.26).
-// Tham số cuối `db = prisma`: truyền `tx` khi chạy trong transaction. Lỗi CSDL (vd P2002) đi xuyên ra cho hàm nghiệp vụ xử lý.
-// =============================================================================================
-
-/**
- * Toàn bộ ghế của một phòng, theo hàng rồi số.
- * @internal
- * @returns {Promise<Seat[]>}
- */
-export const getSeatsOfRoom = async (roomId, db = prisma) =>
-  (await db.seat.findMany({ where: { roomId }, orderBy: [{ row: 'asc' }, { number: 'asc' }] })).map((r) => new Seat(r));
-
-/**
- * Các ghế (trong danh sách id) THUỘC phòng đã cho; ghế không thuộc phòng thì không có trong kết quả.
- * @internal
- * @returns {Promise<Seat[]>}
- */
-export const findSeatsInRoom = async ({ roomId, seatIds }, db = prisma) =>
-  (await db.seat.findMany({ where: { id: { in: seatIds }, roomId } })).map((r) => new Seat(r));
-
-/** Thêm nhiều ghế trong một câu lệnh. @internal */
-export const insertSeats = (rows, db = prisma) => db.seat.createMany({ data: rows });
-
-/** Xóa mọi ghế của một phòng. @internal */
-export const deleteSeatsOfRoom = (roomId, db = prisma) => db.seat.deleteMany({ where: { roomId } });

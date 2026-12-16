@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 process.env.NODE_ENV = 'test';
 const { prisma } = await import('../src/config/prisma.js');
 const showtimeSvc = await import('../src/services/showtime.service.js');
-const seatSvc = await import('../src/services/seat.service.js');
+const { Seat } = await import('../src/entities/index.js');
 const movieSvc = await import('../src/services/movie.service.js');
 const roomSvc = await import('../src/services/room.service.js');
 const catalogSvc = await import('../src/services/catalog.service.js');
@@ -121,10 +121,10 @@ test('countAdminShowtimes + findAdminShowtimes: cùng một bộ lọc nên kh�
   assert.equal(await showtimeSvc.countAdminShowtimes({ cinemaId: cinema.id, roomId: room.id, from: at(4900), to: at(5100) }), 1);
 });
 
-test('seat (truy vấn nội bộ): ghế theo hàng rồi số; đếm ghế dùng được bỏ ghế hỏng (trạng thái chiếm ghế do ticket.service lo — xem db.ticket.test.js)', async () => {
-  const seats = await seatSvc.getSeatsOfRoom(room.id);
+test('Seat (thực thể): ghế theo hàng rồi số; đếm ghế dùng được bỏ ghế hỏng (trạng thái chiếm ghế do ticket.service lo — xem db.ticket.test.js)', async () => {
+  const seats = await Seat.getSeatsOfRoom(room.id);
   assert.deepEqual(seats.map((s) => `${s.row}${s.number}`), ['A1', 'A2', 'A3', 'A4', 'B1', 'B2']);
-  const counts = await seatSvc.countActiveSeatsByRoom([room.id, NOEXIST]);
+  const counts = await Seat.countActiveSeatsByRoom([room.id, NOEXIST]);
   assert.deepEqual([...counts], [[room.id, 5]]); // Map roomId -> số ghế; A4 hỏng không tính
 });
 
