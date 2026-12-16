@@ -1,4 +1,4 @@
-// Tầng (truy vấn nội bộ) (docs/04 mục 5.2): transaction dùng chung, tham số cuối `db` (truyền tx), lỗi CSDL đi xuyên qua (truy vấn nội bộ),
+// Tầng (lớp thực thể) (docs/04 mục 5.2): transaction dùng chung, tham số cuối `db` (truyền tx), lỗi CSDL đi xuyên qua (lớp thực thể),
 // cập nhật có điều kiện trả count. Cần dữ liệu mẫu: chạy `npm run db:seed` trước.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,11 +7,10 @@ import { createHash } from 'node:crypto';
 process.env.NODE_ENV = 'test';
 const { prisma } = await import('../src/config/prisma.js');
 const { runInTransaction } = await import('../src/config/prisma.js');
-const { lockRoom } = await import('../src/services/showtime.service.js');
+
 const userSvc = await import('../src/services/user.service.js');
 const { createOrder } = await import('./helpers/orders.js');
-const authSvc = await import('../src/services/auth.service.js');
-const { findPriceRule, getAllSurcharges } = await import('../src/services/pricing.service.js');
+const { PriceRule, SeatTypeSurcharge, Room, RefreshToken, Order } = await import('../src/entities/index.js');
 
 const RUN = Date.now();
 const email = (tag) => `test-dao-${RUN}-${tag}@example.com`;
@@ -19,7 +18,7 @@ const hash = (s) => createHash('sha256').update(s).digest('hex');
 let user;
 
 before(async () => {
-  user = await userSvc.createUser({ email: email('main'), passwordHash: 'x', fullName: 'Test (truy vấn nội bộ)', phone: null });
+  user = await userSvc.createUser({ email: email('main'), passwordHash: 'x', fullName: 'Test (lớp thực thể)', phone: null });
 });
 after(async () => {
   await prisma.refreshToken.deleteMany({ where: { userId: user.id } });
@@ -46,7 +45,7 @@ test('runInTransaction: commit khi không lỗi và trả về giá trị của 
   assert.equal((await userSvc.getUserById(user.id)).fullName, 'Đã đổi tên');
 });
 
-test('⭐ lỗi CSDL đi xuyên qua (truy vấn nội bộ) (truy vấn nội bộ không ném AppError): trùng email -> P2002 để service dịch', async () => {
+test('⭐ lỗi CSDL đi xuyên qua (lớp thực thể) (truy vấn nội bộ không ném AppError): trùng email -> P2002 để service dịch', async () => {
   const err = await userSvc.createUser({ email: email('main'), passwordHash: 'x', fullName: 'Trùng', phone: null }).then(() => null, (e) => e);
   assert.equal(err.code, 'P2002');
   assert.equal(err.name === 'AppError', false);
@@ -59,14 +58,14 @@ test('⭐ lockRoom: hai transaction cùng phòng xếp hàng (cái sau chờ cá
   let releaseFirst;
   const gate = new Promise((r) => { releaseFirst = r; });
   const first = runInTransaction(async (tx) => {
-    await lockRoom(tx, 'room-A');
+    await Room.lockRoom(tx, 'room-A');
     order.push('first-locked');
     await gate;
     order.push('first-done');
   }, opts);
   await new Promise((r) => setTimeout(r, 100));
-  const second = runInTransaction(async (tx) => { await lockRoom(tx, 'room-A'); order.push('second-locked'); }, opts);
-  const other = runInTransaction(async (tx) => { await lockRoom(tx, 'room-B'); order.push('other-locked'); }, opts);
+  const second = runInTransaction(async (tx) => { await Room.lockRoom(tx, 'room-A'); order.push('second-locked'); }, opts);
+  const other = runInTransaction(async (tx) => { await Room.lockRoom(tx, 'room-B'); order.push('other-locked'); }, opts);
   await other; // phòng khác không bị chặn
   await new Promise((r) => setTimeout(r, 150));
   assert.deepEqual(order, ['first-locked', 'other-locked']); // second vẫn đang chờ
@@ -76,37 +75,37 @@ test('⭐ lockRoom: hai transaction cùng phòng xếp hàng (cái sau chờ cá
 });
 
 test('⭐ revokeIfValid: cập nhật có điều kiện trả count — 10 lần SONG SONG chỉ 1 lần thu hồi được; token hết hạn / đã thu hồi -> 0', async () => {
-  await authSvc.insertRefreshToken({ userId: user.id, tokenHash: hash('t1'), expiresAt: new Date(Date.now() + 60_000) });
-  const counts = await Promise.all(Array.from({ length: 10 }, () => authSvc.revokeIfValid({ tokenHash: hash('t1'), now: new Date() })));
+  await RefreshToken.insertRefreshToken({ userId: user.id, tokenHash: hash('t1'), expiresAt: new Date(Date.now() + 60_000) });
+  const counts = await Promise.all(Array.from({ length: 10 }, () => RefreshToken.revokeIfValid({ tokenHash: hash('t1'), now: new Date() })));
   assert.equal(counts.filter((c) => c === 1).length, 1);
   assert.equal(counts.filter((c) => c === 0).length, 9);
-  assert.equal(await authSvc.revokeIfValid({ tokenHash: hash('t1'), now: new Date() }), 0);
+  assert.equal(await RefreshToken.revokeIfValid({ tokenHash: hash('t1'), now: new Date() }), 0);
 
-  await authSvc.insertRefreshToken({ userId: user.id, tokenHash: hash('t2'), expiresAt: new Date(Date.now() - 1000) });
-  assert.equal(await authSvc.revokeIfValid({ tokenHash: hash('t2'), now: new Date() }), 0); // hết hạn
-  assert.equal(await authSvc.revokeIfValid({ tokenHash: hash('khong-co'), now: new Date() }), 0);
+  await RefreshToken.insertRefreshToken({ userId: user.id, tokenHash: hash('t2'), expiresAt: new Date(Date.now() - 1000) });
+  assert.equal(await RefreshToken.revokeIfValid({ tokenHash: hash('t2'), now: new Date() }), 0); // hết hạn
+  assert.equal(await RefreshToken.revokeIfValid({ tokenHash: hash('khong-co'), now: new Date() }), 0);
 });
 
-test('refreshToken (truy vấn nội bộ): findToken (KHÔNG kèm user — user thuộc user.service); revokeToken / revokeAllOfUser chỉ đụng token còn hiệu lực của đúng user', async () => {
+test('refreshToken (lớp thực thể): findToken (KHÔNG kèm user — user thuộc user.service); revokeToken / revokeAllOfUser chỉ đụng token còn hiệu lực của đúng user', async () => {
   const other = await userSvc.createUser({ email: email('other'), passwordHash: 'x', fullName: 'Người khác', phone: null });
   const future = new Date(Date.now() + 60_000);
-  await authSvc.insertRefreshToken({ userId: user.id, tokenHash: hash('a'), expiresAt: future });
-  await authSvc.insertRefreshToken({ userId: user.id, tokenHash: hash('b'), expiresAt: future });
-  await authSvc.insertRefreshToken({ userId: other.id, tokenHash: hash('c'), expiresAt: future });
+  await RefreshToken.insertRefreshToken({ userId: user.id, tokenHash: hash('a'), expiresAt: future });
+  await RefreshToken.insertRefreshToken({ userId: user.id, tokenHash: hash('b'), expiresAt: future });
+  await RefreshToken.insertRefreshToken({ userId: other.id, tokenHash: hash('c'), expiresAt: future });
 
-  const found = await authSvc.findToken(hash('a'));
+  const found = await RefreshToken.findToken(hash('a'));
   assert.equal(found.userId, user.id);
   assert.equal('user' in found, false);
-  assert.equal(await authSvc.findToken(hash('khong-co')), null);
-  assert.equal(await authSvc.revokeToken({ tokenHash: hash('a'), now: new Date() }), 1);
-  assert.equal(await authSvc.revokeToken({ tokenHash: hash('a'), now: new Date() }), 0); // đã thu hồi
+  assert.equal(await RefreshToken.findToken(hash('khong-co')), null);
+  assert.equal(await RefreshToken.revokeToken({ tokenHash: hash('a'), now: new Date() }), 1);
+  assert.equal(await RefreshToken.revokeToken({ tokenHash: hash('a'), now: new Date() }), 0); // đã thu hồi
   // Còn chưa thu hồi của user này: 'b' và 't2' (token hết hạn ở test trước, revokedAt vẫn null). 'a' và 't1' đã thu hồi rồi nên không tính.
-  assert.equal(await authSvc.revokeAllOfUser({ userId: user.id, now: new Date() }), 2);
-  assert.equal(await authSvc.revokeAllOfUser({ userId: user.id, now: new Date() }), 0); // gọi lại: không còn gì
-  assert.equal((await authSvc.findToken(hash('c'))).revokedAt, null); // token của người khác nguyên vẹn
+  assert.equal(await RefreshToken.revokeAllOfUser({ userId: user.id, now: new Date() }), 2);
+  assert.equal(await RefreshToken.revokeAllOfUser({ userId: user.id, now: new Date() }), 0); // gọi lại: không còn gì
+  assert.equal((await RefreshToken.findToken(hash('c'))).revokedAt, null); // token của người khác nguyên vẹn
 });
 
-test('user / priceRule / surcharge (truy vấn nội bộ): đọc đúng, trả null khi không có', async () => {
+test('user / priceRule / surcharge (lớp thực thể): đọc đúng, trả null khi không có', async () => {
   assert.equal((await userSvc.findUserByEmail(email('main'))).id, user.id);
   assert.deepEqual(await userSvc.getAccountState({ userId: user.id }), { role: 'USER', isActive: true });
   assert.equal(await userSvc.getAccountState({ userId: '00000000-0000-4000-8000-000000000000' }), null);
@@ -114,9 +113,9 @@ test('user / priceRule / surcharge (truy vấn nội bộ): đọc đúng, trả
   await userSvc.setPassword({ userId: user.id, passwordHash: 'hash-moi' });
   assert.equal((await userSvc.getUserById(user.id)).passwordHash, 'hash-moi');
 
-  const rule = await findPriceRule({ format: 'F2D', dayType: 'WEEKDAY' });
+  const rule = await PriceRule.findPriceRule({ format: 'F2D', dayType: 'WEEKDAY' });
   assert.equal(rule.basePrice, 75_000);
-  const surcharges = await getAllSurcharges();
+  const surcharges = await SeatTypeSurcharge.getAllSurcharges();
   assert.deepEqual(surcharges.map((s) => s.seatType).sort(), ['COUPLE', 'STANDARD', 'VIP']);
 });
 
@@ -131,21 +130,21 @@ test('⭐ order.dao: checkInIfNotUsed trả count — 10 lần SONG SONG chỉ 1
   const paid = await mk('p', 'PAID');
   const pending = await mk('n', 'PENDING');
   try {
-    const found = await orderSvc.findOrderByCode(paid.code);
+    const found = await Order.findOrderByCode(paid.code);
     assert.equal(found.id, paid.id);
     assert.equal(found.tickets[0].showtime.status, 'OPEN'); // suất nằm ở vé; trạng thái suất cần cho luật check-in
     assert.ok(found.tickets[0].showtime.movie.title && Array.isArray(found.tickets));
-    assert.equal(await orderSvc.findOrderByCode('KHONGCOMA'), null);
-    assert.equal((await orderSvc.getOrderById(paid.id)).code, paid.code);
-    assert.equal((await orderSvc.getOrderDetail(paid.id)).tickets[0].showtime.room.cinema.name.length > 0, true);
+    assert.equal(await Order.findOrderByCode('KHONGCOMA'), null);
+    assert.equal((await Order.getOrderById(paid.id)).code, paid.code);
+    assert.equal((await Order.getOrderDetail(paid.id)).tickets[0].showtime.room.cinema.name.length > 0, true);
 
     const now = new Date();
-    const counts = await Promise.all(Array.from({ length: 10 }, () => orderSvc.checkInIfNotUsed({ orderId: paid.id, staffId: user.id, now })));
+    const counts = await Promise.all(Array.from({ length: 10 }, () => Order.checkInIfNotUsed({ orderId: paid.id, staffId: user.id, now })));
     assert.equal(counts.filter((c) => c === 1).length, 1);
     assert.equal(counts.filter((c) => c === 0).length, 9);
-    const after = await orderSvc.getOrderById(paid.id);
+    const after = await Order.getOrderById(paid.id);
     assert.equal(after.checkedInById, user.id);
-    assert.equal(await orderSvc.checkInIfNotUsed({ orderId: pending.id, staffId: user.id, now }), 0); // chưa thanh toán
+    assert.equal(await Order.checkInIfNotUsed({ orderId: pending.id, staffId: user.id, now }), 0); // chưa thanh toán
   } finally {
     await prisma.order.deleteMany({ where: { id: { in: [paid.id, pending.id] } } });
   }

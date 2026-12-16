@@ -1,3 +1,5 @@
+import { prisma } from '../config/prisma.js';
+
 /**
  * Thực thể PriceRule (bảng giá gốc theo định dạng + loại ngày, BR-12): dữ liệu một dòng bảng + hàm thuần.
  * Các trường: id, format (F2D | F3D | IMAX), dayType (WEEKDAY | WEEKEND), basePrice (Int, VND).
@@ -14,5 +16,17 @@ export class PriceRule {
    */
   toBasePriceResult() {
     return { basePrice: this.basePrice, dayType: this.dayType };
+  }
+
+  // ĐỌC / GHI BẢNG PriceRule (docs/04 v1.34). Tham số cuối `db = prisma` (truyền `tx` khi trong transaction).
+
+  /**
+   * Dòng bảng giá gốc theo định dạng + loại ngày (BR-12).
+   * @param {{ format: 'F2D'|'F3D'|'IMAX', dayType: 'WEEKDAY'|'WEEKEND' }} key
+   * @returns {Promise<PriceRule|null>}
+   */
+  static async findPriceRule({ format, dayType }, db = prisma) {
+    const row = await db.priceRule.findUnique({ where: { format_dayType: { format, dayType } } });
+    return row && new PriceRule(row);
   }
 }

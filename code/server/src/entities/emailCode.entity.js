@@ -1,3 +1,5 @@
+import { prisma } from '../config/prisma.js';
+
 /**
  * Thực thể EmailCode (mã 6 số gửi qua email, BR-41): dữ liệu một dòng bảng EmailCode + hàm nghiệp vụ thuần.
  * Các trường: id, userId, purpose (VERIFY_EMAIL | RESET_PASSWORD), codeHash, expiresAt, attempts, sentAt, sendCount, windowStart.
@@ -68,5 +70,49 @@ export class EmailCode {
    */
   windowLeftMs(now) {
     return this.windowStart.getTime() + EmailCode.WINDOW_MS - now.getTime();
+  }
+
+  // ===========================================================================================
+  // ĐỌC / GHI BẢNG EmailCode (docs/04 v1.34). Các câu UPDATE / DELETE có điều kiện để DB làm trọng tài khi nhiều yêu cầu đến cùng lúc.
+  // Tham số cuối `db = prisma` (truyền `tx` khi trong transaction).
+  // ===========================================================================================
+
+  /** @returns {Promise<EmailCode|null>} */
+  static async findCode({ userId, purpose }, db = prisma) {
+    const row = await db.emailCode.findUnique({ where: { userId_purpose: { userId, purpose } } });
+    return row && new EmailCode(row);
+  }
+
+  /** Ghi mã mới. UNIQUE(userId, purpose) trùng thì P2002 đi xuyên ra. @returns {Promise<number>} số mã đã ghi */
+  static async insertCode(data, db = prisma) {
+    return (await db.emailCode.createMany({ data: [data] })).count;
+  }
+
+  /**
+   * Thay mã NẾU chưa ai thay từ lúc đọc (so `sentAt`).
+   * @returns {Promise<number>}
+   */
+  static async replaceCode({ id, previousSentAt, data }, db = prisma) {
+    return (await db.emailCode.updateMany({ where: { id, sentAt: previousSentAt }, data })).count;
+  }
+
+  /**
+   * Tăng số lượt nhập NẾU mã còn hạn và còn lượt.
+   * @returns {Promise<number>}
+   */
+  static async countAttempt({ userId, purpose, now }, db = prisma) {
+    return (await db.emailCode.updateMany({
+      where: { userId, purpose, expiresAt: { gt: now }, attempts: { lt: EmailCode.MAX_ATTEMPTS } }, data: { attempts: { increment: 1 } },
+    })).count;
+  }
+
+  /** @returns {Promise<number>} */
+  static async deleteMatchingCode({ userId, purpose, codeHash }, db = prisma) {
+    return (await db.emailCode.deleteMany({ where: { userId, purpose, codeHash } })).count;
+  }
+
+  /** Xóa mọi mã của một người dùng theo mục đích. */
+  static async deleteCodes({ userId, purpose }, db = prisma) {
+    return db.emailCode.deleteMany({ where: { userId, purpose } });
   }
 }

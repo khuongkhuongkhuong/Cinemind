@@ -1,3 +1,4 @@
+import { prisma } from '../config/prisma.js';
 import { AppError } from '../utils/AppError.js';
 
 const promoError = (reason) => new AppError('PROMO_INVALID', { details: { reason } });
@@ -40,5 +41,27 @@ export class Promotion {
       : this.discountValue;
     if (this.discountType === 'PERCENT' && this.maxDiscount != null) discount = Math.min(discount, this.maxDiscount);
     return Math.max(0, Math.min(discount, subtotal));
+  }
+
+  // ĐỌC / GHI BẢNG Promotion (docs/04 v1.34). Tham số cuối `db = prisma` (truyền `tx` khi trong transaction).
+
+  /**
+   * Tìm mã theo chuỗi người dùng nhập (không phân biệt hoa/thường, bỏ khoảng trắng).
+   * @param {{ code: string }} params
+   * @returns {Promise<Promotion|null>} thực thể Promotion hoặc null
+   */
+  static async findPromotionByCode({ code }, db = prisma) {
+    const row = await db.promotion.findUnique({ where: { code: code.trim().toUpperCase() } });
+    return row && new Promotion(row);
+  }
+
+  /**
+   * Ghi nhận một lượt dùng mã khi đơn thanh toán thành công (BR-24): tăng `usedCount` nguyên tử bằng `increment` của CSDL.
+   * Gọi trong transaction của order (truyền `tx`).
+   * @param {string} promotionId
+   * @returns {Promise<number>} số dòng đã cập nhật
+   */
+  static async recordUsage(promotionId, db = prisma) {
+    return (await db.promotion.updateMany({ where: { id: promotionId }, data: { usedCount: { increment: 1 } } })).count;
   }
 }

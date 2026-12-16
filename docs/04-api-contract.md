@@ -1,6 +1,6 @@
 # 04 — Hợp đồng API (API Contract)
 
-> Phiên bản: 1.33 — cập nhật 14/12/2026 (xem mục 6) · Hệ thống: **Cinemind**
+> Phiên bản: 1.34 — cập nhật 16/12/2026 (xem mục 6) · Hệ thống: **Cinemind**
 > Đây là **bản cam kết** giữa Backend (Người A) và Frontend (Người B). Muốn đổi bất kỳ điều gì: thống nhất với người kia → sửa file này **trước** → rồi mới sửa code.
 
 ## 1. Quy ước chung
@@ -516,8 +516,9 @@ Mỗi thư mục `client/`, `server/` có `package.json` riêng, chạy độc l
 ```mermaid
 flowchart LR
     R[routes<br/>URL → middleware → controller] --> C[controllers<br/>đọc req, gọi 1 service, trả res]
-    C --> S[services<br/>nghiệp vụ + truy vấn bảng của thực thể mình]
-    S --> P[(Prisma / PostgreSQL)]
+    C --> S[services<br/>nghiệp vụ, transaction, điều phối]
+    S --> E[entities<br/>dữ liệu + đọc / ghi bảng của chính nó]
+    E --> P[(Prisma / PostgreSQL)]
     S --> L[lib<br/>vnpay, jwt, password, code]
     J[jobs<br/>dọn đơn hết hạn] --> S
     AI[ai/ — Giai đoạn sau<br/>AI Agent gọi service như tool] -.-> S
@@ -527,22 +528,24 @@ flowchart LR
 |---|---|---|
 | `routes/` | Khai báo method + path, gắn middleware (`requireAuth`, `requireRole`, `validate`) | Viết logic |
 | `controllers/` | Lấy `req.params / body / query / user`, gọi **một** hàm service, trả `res` theo định dạng chuẩn | Import Prisma; tính toán nghiệp vụ |
-| `services/` | Logic nghiệp vụ, mở transaction (qua `runInTransaction` của `config/prisma.js`), kiểm tra luật BR; **truy vấn bảng của chính thực thể mình** bằng các hàm nội bộ `@internal` (v1.26); nhận **tham số thuần** (`userId`, `showtimeId`…), trả **object thuần**, lỗi thì `throw new AppError(code)` | Đụng tới `req`, `res`, cookie, header; truy vấn bảng của **thực thể khác** (phải gọi service phụ trách); để file khác import hàm `@internal` |
-| `entities/` (lớp thực thể, v1.32) | **Dữ liệu** (các cột của bảng) + **hàm nghiệp vụ thuần** tính trên chính dữ liệu đó (`showtime.isOpenForSale(now)`, `seat.getLabel()`…). Hàm khởi tạo nhận một object; quan hệ lồng cũng được tạo thành thực thể | Truy vấn CSDL; import Prisma / service / `lib`; đọc hay ghi thứ gì ngoài chính đối tượng và tham số. Được `throw new AppError(...)` khi luật nghiệp vụ bị vi phạm |
+| `services/` | Logic nghiệp vụ, mở transaction (qua `runInTransaction` của `config/prisma.js`), kiểm tra luật BR, **điều phối** các lớp thực thể và các service khác, dịch lỗi CSDL (vd `P2002`) sang `AppError`; **đọc / ghi dữ liệu bằng cách gọi hàm truy vấn của lớp thực thể** (v1.34); nhận **tham số thuần** (`userId`, `showtimeId`…), trả **object thuần**, lỗi thì `throw new AppError(code)` | Đụng tới `req`, `res`, cookie, header; tự viết truy vấn Prisma cho bảng đã chuyển sang lớp thực thể; gọi hàm truy vấn của thực thể **khác** (phải gọi service phụ trách thực thể đó) |
+| `entities/` (lớp thực thể, v1.32; v1.34 thêm đọc / ghi) | **Dữ liệu** (các cột của bảng) + **hàm nghiệp vụ** tính trên chính dữ liệu đó (`showtime.isOpenForSale(now)`, `seat.getLabel()`…) + **hàm đọc / ghi bảng của chính nó** dạng `static async` (`Seat.findSeatsInRoom(...)`, `Order.insertOrder(...)`; v1.34). Hàm khởi tạo nhận một object; hàm đọc trả về **đối tượng thực thể** do chính lớp tạo | Truy vấn bảng của **thực thể khác**; import service / controller / `ai/`; mở transaction (việc của service). Được `throw new AppError(...)` khi luật nghiệp vụ bị vi phạm |
 | `lib/` | Tiện ích kỹ thuật không chứa luật nghiệp vụ | Truy cập DB |
 
-**Quy ước truy vấn trong service (v1.26 — bỏ tầng `dao/` theo nhận xét GVHD tuần 9: "đã dùng Service rồi thì thôi đừng dùng DAO nữa"):**
-- Prisma Client đã là lớp truy cập dữ liệu, nên **không bọc thêm lớp DAO**. Mỗi file `xxx.service.js` có hai vùng: **nghiệp vụ** (hàm public, ở trên) và **truy vấn** (hàm nội bộ, ở dưới).
-- Hàm truy vấn: mỗi hàm **một thao tác** đọc / ghi, tên theo động từ (`get*` đọc theo khóa, có thể trả `null`; `find*` tìm theo điều kiện; `list*` nhiều dòng; `insert*`; `mark*` / `set*` cập nhật; `delete*`; `count*`), trả nguyên đối tượng Prisma hoặc `count`, có JSDoc `@internal` và `@returns`. Tên hàm nội bộ **không trùng** tên hàm public cùng file.
-- **Tham số cuối của mọi hàm nội bộ là `db = prisma`**: truyền `tx` khi chạy trong transaction, nên mọi bước của một nghiệp vụ nhiều bước (giữ ghế, xác nhận IPN, tạo suất) dùng **cùng một `tx`**. Ngoại lệ duy nhất: `lockRoom(tx, roomId)` (khóa tư vấn theo phòng, `@internal` trong `showtime.service`) vì `tx` là bắt buộc.
-- Hàm `@internal` **chỉ được gọi trong chính file khai báo** (có `export` để test gọi được); không file nào khác trong `src/` import chúng — cần dữ liệu của thực thể khác thì gọi hàm **public** của service phụ trách. Test kiến trúc kiểm điều này.
-- Cập nhật có điều kiện (`updateMany` + kiểm `count`: soát vé, giành giao dịch IPN, hủy đơn) trả về `count`; phần nghiệp vụ quyết định nghĩa của `count = 0`.
-- Lỗi của CSDL (vd `P2002` khi vi phạm UNIQUE `Ticket(showtimeId, occupiedSeatId)`) **đi xuyên qua hàm truy vấn** và được hàm nghiệp vụ bắt để dịch sang `AppError`.
-- Transaction: `runInTransaction(work, options)` nằm ở `config/prisma.js` (hạ tầng, giống `prisma`); service không gọi `prisma.$transaction` trực tiếp.
-- Phạm vi: `pricing`, `auth`, `ticket`, `showtime`, `seat`, `order`, `payment`, `chat`, `user`, `promotion`, `movie`, `room`, `combo`. Các service `admin*`, `report`, `audit`, `catalog` còn truy vấn nhiều bảng bằng `prisma` trực tiếp (tồn đọng, chưa bắt buộc); `controllers/`, `routes/`, `ai/` chỉ gọi hàm public của service.
+**Quy ước truy vấn trong lớp thực thể (v1.34 — theo nhận xét GVHD về biểu đồ tuần tự: "tất cả những hàm nơi khác gọi đến thì lớp này phải thực hiện hàm nào đó chứ"; lớp thực thể tự đọc / ghi dữ liệu của mình, giống ví dụ `Room.checkDuplicateRoom()` / `Room.addRoom()` trong bài giảng):**
+- Lịch sử: v1.23 thêm tầng `dao/`; v1.26 bỏ `dao/`, dồn truy vấn vào service (`@internal`); **v1.34 chuyển hàm truy vấn từ service sang lớp thực thể của bảng đó** (Active Record). Không thêm lại tầng DAO / repository.
+- Hàm truy vấn là **hàm `static async`** của lớp thực thể, mỗi hàm **một thao tác** đọc / ghi, tên theo động từ như cũ (`get*` đọc theo khóa, có thể trả `null`; `find*` tìm theo điều kiện; `list*` nhiều dòng; `insert*`; `mark*` / `set*` cập nhật; `delete*`; `count*`), có JSDoc `@returns`. Hàm đọc trả về **đối tượng thực thể** (`rows.map((r) => new Seat(r))`), service không tự `new Xxx(row)` cho kết quả này.
+- **Tham số cuối của mọi hàm truy vấn là `db = prisma`**: truyền `tx` khi chạy trong transaction, nên mọi bước của một nghiệp vụ nhiều bước (giữ ghế, xác nhận IPN, tạo suất) dùng **cùng một `tx`**. Ngoại lệ duy nhất: `Room.lockRoom(tx, roomId)` (khóa tư vấn theo phòng) vì `tx` là bắt buộc. Khóa tư vấn theo tài khoản `Order.lockUserOrders(userId, tx)` giữ nguyên khóa số.
+- **Lớp thực thể chỉ truy vấn bảng của chính nó** (`Order` chỉ `order`, `Ticket` chỉ `ticket`…; `include` quan hệ để nạp dữ liệu thành phần thì được). Cần dữ liệu bảng khác → service gọi service / thực thể tương ứng. Thực thể được import `prisma` từ `config/prisma.js`, được import thực thể khác để dựng quan hệ lồng; **không** import service / controller / `ai/`.
+- **Service giữ**: luồng nghiệp vụ, mở transaction (`runInTransaction`, `withRoomLock`), gọi service khác, dịch lỗi CSDL, kiểm tra quyền. Hàm public của service (vd `userService.addPoints`) vẫn giữ để service khác gọi; thân hàm chỉ còn gọi sang thực thể. Service không gọi `prisma.<bảng>` / `tx.<bảng>` / `$queryRaw` cho bảng đã chuyển.
+- Chỉ **service** (và thực thể) được gọi hàm truy vấn của lớp thực thể; `controllers/`, `routes/`, `middlewares/`, `ai/` không gọi.
+- Cập nhật có điều kiện (`updateMany` + kiểm `count`: soát vé, giành giao dịch IPN, hủy đơn) trả về `count`; phần nghiệp vụ (service) quyết định nghĩa của `count = 0`. **Giữ nguyên thân hàm khi chuyển** — các cơ chế chống tranh chấp (UNIQUE `Ticket(showtimeId, occupiedSeatId)`, UPDATE có điều kiện, khóa tư vấn) không đổi.
+- Lỗi của CSDL (vd `P2002` khi vi phạm UNIQUE) **đi xuyên qua hàm truy vấn** và được hàm nghiệp vụ của service bắt để dịch sang `AppError`.
+- Transaction: `runInTransaction(work, options)` nằm ở `config/prisma.js`; không ai gọi `prisma.$transaction` trực tiếp.
+- **Chuyển theo từng thực thể** (test kiến trúc giữ danh sách `MIGRATED`): thực thể đã chuyển thì mọi truy vấn của bảng đó nằm trong lớp thực thể; thực thể chưa chuyển còn theo quy ước v1.26 (hàm `@internal` trong service). Các service `admin*`, `report`, `audit`, `catalog` còn truy vấn nhiều bảng bằng `prisma` trực tiếp (tồn đọng, chưa bắt buộc).
 
 **Quy tắc trách nhiệm của service (v1.24 — theo nhận xét GVHD 18/11: "lớp showtime gọi nhiều hàm không liên quan showtime"):**
-- Mỗi service **phụ trách một thực thể** (kèm thành phần hợp thành nếu có) và **tên service = tên thực thể**. Service **chỉ truy vấn bảng (model) của thực thể mình** (cột "Bảng được truy vấn" bên dưới).
+- Mỗi service **phụ trách một thực thể** (kèm thành phần hợp thành nếu có) và **tên service = tên thực thể**. Service **chỉ dùng hàm truy vấn của lớp thực thể mình phụ trách** (cột "Bảng (model) được truy vấn" bên dưới là các bảng của những thực thể đó).
 - Cần dữ liệu / thao tác trên thực thể khác → **gọi service phụ trách thực thể đó**. Hàm service được gọi bên trong transaction của service khác nhận thêm tham số cuối `db` (truyền `tx`).
 - Bảng phân công:
 
@@ -726,3 +729,4 @@ Bên trong mỗi phía, chia **theo nhóm chức năng** (mỗi nhóm một file
 | 27/11/2026 | 1.31 | Mục 1.2, 2.1, 5.2: xác minh email và quên mật khẩu (4 endpoint `/auth/...`, mã `EMAIL_NOT_VERIFIED`, `CODE_INVALID`, `user.emailVerified`, `emailCode.service`). `POST /orders` thêm lỗi `EMAIL_NOT_VERIFIED` | Người A + B |
 | 11/12/2026 | 1.32 | Mục 5.2: thêm thư mục `server/src/entities/` — lớp thực thể (Showtime, Movie, Room, Seat, Ticket, SeatTypeSurcharge, PriceRule… làm theo đợt) có hàm nghiệp vụ thuần; service tạo đối tượng thực thể ngay trong hàm truy vấn của mình và gọi hàm của thực thể thay cho hàm tính toán cũ (theo nhận xét GVHD về biểu đồ tuần tự: "lớp này phải thực hiện hàm nào đó"). Không đổi endpoint, request, response, mã lỗi | Theo YeuCau_Code_LopThucThe |
 | 14/12/2026 | 1.33 | Mục 2.7: `phone` của rạp nhận 10 hoặc 11 chữ số (trước chỉ 10, khiến không lưu được rạp có số máy bàn). Chỉ nới quy tắc, không phá client cũ | Người A + B |
+| 16/12/2026 | 1.34 | Mục 5.2: **chuyển hàm đọc / ghi bảng từ service sang lớp thực thể** (`static async`, tham số cuối `db = prisma`, giữ nguyên thân hàm và các cơ chế chống tranh chấp); service giữ nghiệp vụ, transaction, điều phối, dịch lỗi; thực thể được import Prisma, chỉ truy vấn bảng của mình. Làm theo từng thực thể. Theo nhận xét GVHD về biểu đồ tuần tự ("lớp này phải thực hiện hàm nào đó"). **Không đổi endpoint, request, response, mã lỗi** | Người A |

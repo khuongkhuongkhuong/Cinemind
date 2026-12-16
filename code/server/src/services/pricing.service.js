@@ -1,4 +1,3 @@
-import { prisma } from '../config/prisma.js';
 import { AppError } from '../utils/AppError.js';
 import { vnWeekday } from '../lib/time.js';
 import { PriceRule, SeatTypeSurcharge } from '../entities/index.js';
@@ -23,7 +22,7 @@ export function getDayType({ startTime }) {
  */
 export async function getBasePrice({ format, startTime }) {
   const dayType = getDayType({ startTime });
-  const rule = await findPriceRule({ format, dayType });
+  const rule = await PriceRule.findPriceRule({ format, dayType });
   if (!rule) throw new AppError('NOT_FOUND', { message: `Chưa có bảng giá cho ${format} / ${dayType}.` });
   return rule.toBasePriceResult();
 }
@@ -33,7 +32,7 @@ export async function getBasePrice({ format, startTime }) {
  * @returns {Promise<SurchargeTable>}
  */
 export async function getSurcharges() {
-  const rows = await getAllSurcharges();
+  const rows = await SeatTypeSurcharge.getAllSurcharges();
   return Object.fromEntries(rows.map((r) => [r.seatType, r]));
 }
 
@@ -75,25 +74,3 @@ export function calcSeatPrices({ basePrice, surcharges, seats }) {
 export async function priceSeats({ basePrice, seats }) {
   return calcSeatPrices({ basePrice, surcharges: await getSurcharges(), seats });
 }
-
-// =============================================================================================
-// TRUY VẤN NỘI BỘ (@internal) — bảng PriceRule, SeatTypeSurcharge. Mỗi hàm MỘT thao tác đọc / ghi; chỉ file này gọi chúng (docs/04 v1.26).
-// Tham số cuối `db = prisma`: truyền `tx` khi chạy trong transaction. Lỗi CSDL (vd P2002) đi xuyên ra cho hàm nghiệp vụ xử lý.
-// =============================================================================================
-
-/**
- * Dòng bảng giá gốc theo định dạng + loại ngày (BR-12).
- * @internal
- * @param {{ format: 'F2D'|'F3D'|'IMAX', dayType: 'WEEKDAY'|'WEEKEND' }} key
- * @returns {Promise<PriceRule|null>}
- */
-export const findPriceRule = async ({ format, dayType }, db = prisma) => {
-  const row = await db.priceRule.findUnique({ where: { format_dayType: { format, dayType } } });
-  return row && new PriceRule(row);
-};
-
-/**
- * Toàn bộ phụ thu theo loại ghế (BR-13). @returns {Promise<SeatTypeSurcharge[]>}
- * @internal
- */
-export const getAllSurcharges = async (db = prisma) => (await db.seatTypeSurcharge.findMany()).map((r) => new SeatTypeSurcharge(r));
