@@ -4,7 +4,7 @@ import { VN_OFFSET_MS, toVnClock } from '../lib/time.js';
 import { getBasePrice } from './pricing.service.js';
 import { buildMeta, toSkipTake } from '../utils/pagination.js';
 import { findCitiesByName, getActiveCinemaSummary } from './catalog.service.js';
-import { Showtime } from '../entities/index.js';
+import { Showtime, Room } from '../entities/index.js';
 import * as movieService from './movie.service.js';
 import * as roomService from './room.service.js';
 import * as ticketService from './ticket.service.js';
@@ -136,7 +136,7 @@ const hasSales = (db, showtimeId) => ticketService.hasActiveSales({ showtimeId }
  */
 export const withRoomLock = (roomId, work) =>
   runInTransaction(async (tx) => {
-    await lockRoom(tx, roomId);
+    await Room.lockRoom(tx, roomId);
     return work(tx);
   }, { maxWait: 10_000, timeout: 15_000 });
 
@@ -587,13 +587,3 @@ export const updateShowtimeById = async (showtimeId, data, db = prisma) =>
  * @internal
  */
 export const getShowtimeById = async (showtimeId, db = prisma) => toShowtime(await db.showtime.findUnique({ where: { id: showtimeId } }));
-
-/**
- * Khóa tư vấn (advisory lock) theo phòng, tự nhả khi transaction kết thúc. Xếp hàng các thao tác thêm / sửa / hủy suất chiếu
- * trong cùng một phòng để "kiểm tra trùng giờ rồi mới ghi" không bị race. `tx` là BẮT BUỘC (khóa chỉ có nghĩa trong transaction).
- * @internal
- * @param {import('@prisma/client').Prisma.TransactionClient} tx
- * @param {string} roomId
- * @returns {Promise<number>}
- */
-export const lockRoom = (tx, roomId) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${roomId}))`;

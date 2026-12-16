@@ -1,4 +1,3 @@
-import { prisma } from '../config/prisma.js';
 import { Movie } from '../entities/index.js';
 
 /**
@@ -7,10 +6,7 @@ import { Movie } from '../entities/index.js';
  * @param {object} [db]
  * @returns {Promise<Movie|null>} thực thể Movie, hoặc `null` nếu không có (người gọi tự chọn lỗi NOT_FOUND phù hợp ngữ cảnh)
  */
-export const getMovieById = async (movieId, db = prisma) => {
-  const row = await db.movie.findUnique({ where: { id: movieId } });
-  return row && new Movie(row);
-};
+export const getMovieById = (movieId, db) => Movie.getMovieById(movieId, db);
 
 /**
  * Phim có tồn tại không?
@@ -18,5 +14,4 @@ export const getMovieById = async (movieId, db = prisma) => {
  * @param {object} [db]
  * @returns {Promise<boolean>}
  */
-export const movieExists = async (movieId, db = prisma) =>
-  (await db.movie.findUnique({ where: { id: movieId }, select: { id: true } })) !== null;
+export const movieExists = (movieId, db) => Movie.movieExists(movieId, db);

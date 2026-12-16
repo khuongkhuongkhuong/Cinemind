@@ -291,9 +291,9 @@ const ENTITY_OWNERS = {
 };
 // Thực thể ĐÃ chuyển hàm đọc / ghi từ service sang lớp thực thể (làm từng thực thể, thêm tên vào đây khi chuyển xong).
 // Với thực thể trong danh sách này: service phụ trách KHÔNG còn gọi prisma.<bảng> / tx.<bảng> / db.<bảng> cho bảng đó.
-const MIGRATED = ['seat', 'seatTypeSurcharge', 'priceRule'];
-// Service còn được gọi $queryRaw / $executeRaw (khóa tư vấn, SQL thô). Rút gọn dần khi chuyển lockRoom -> Room, lockUserOrders -> Order, SQL thô của vé -> Ticket.
-const RAW_SQL_SERVICES = ['order', 'showtime', 'ticket'];
+const MIGRATED = ['seat', 'seatTypeSurcharge', 'priceRule', 'movie', 'room'];
+// Service còn được gọi $queryRaw / $executeRaw (khóa tư vấn, SQL thô). Rút gọn dần khi chuyển lockUserOrders -> Order, SQL thô của vé -> Ticket (lockRoom đã chuyển sang Room).
+const RAW_SQL_SERVICES = ['order', 'ticket'];
 const TABLE_CALL = /\b(?:prisma|db|tx)\.(\w+)\.(?:find\w*|create\w*|update\w*|delete\w*|upsert|count|groupBy|aggregate)\b/g;
 
 test('entities/ (docs/04 v1.34): mỗi file thực thể được khai báo trong ENTITY_OWNERS; có thể import Prisma và dùng async, nhưng KHÔNG import service / controller / routes / ai / middlewares', () => {

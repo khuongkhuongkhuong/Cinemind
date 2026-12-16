@@ -7,11 +7,11 @@ import { createHash } from 'node:crypto';
 process.env.NODE_ENV = 'test';
 const { prisma } = await import('../src/config/prisma.js');
 const { runInTransaction } = await import('../src/config/prisma.js');
-const { lockRoom } = await import('../src/services/showtime.service.js');
+
 const userSvc = await import('../src/services/user.service.js');
 const { createOrder } = await import('./helpers/orders.js');
 const authSvc = await import('../src/services/auth.service.js');
-const { PriceRule, SeatTypeSurcharge } = await import('../src/entities/index.js');
+const { PriceRule, SeatTypeSurcharge, Room } = await import('../src/entities/index.js');
 
 const RUN = Date.now();
 const email = (tag) => `test-dao-${RUN}-${tag}@example.com`;
@@ -59,14 +59,14 @@ test('⭐ lockRoom: hai transaction cùng phòng xếp hàng (cái sau chờ cá
   let releaseFirst;
   const gate = new Promise((r) => { releaseFirst = r; });
   const first = runInTransaction(async (tx) => {
-    await lockRoom(tx, 'room-A');
+    await Room.lockRoom(tx, 'room-A');
     order.push('first-locked');
     await gate;
     order.push('first-done');
   }, opts);
   await new Promise((r) => setTimeout(r, 100));
-  const second = runInTransaction(async (tx) => { await lockRoom(tx, 'room-A'); order.push('second-locked'); }, opts);
-  const other = runInTransaction(async (tx) => { await lockRoom(tx, 'room-B'); order.push('other-locked'); }, opts);
+  const second = runInTransaction(async (tx) => { await Room.lockRoom(tx, 'room-A'); order.push('second-locked'); }, opts);
+  const other = runInTransaction(async (tx) => { await Room.lockRoom(tx, 'room-B'); order.push('other-locked'); }, opts);
   await other; // phòng khác không bị chặn
   await new Promise((r) => setTimeout(r, 150));
   assert.deepEqual(order, ['first-locked', 'other-locked']); // second vẫn đang chờ

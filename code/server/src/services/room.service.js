@@ -1,4 +1,4 @@
-import { prisma, runInTransaction } from '../config/prisma.js';
+import { runInTransaction } from '../config/prisma.js';
 import { AppError } from '../utils/AppError.js';
 import { Room } from '../entities/index.js';
 import { findCinemaById } from './catalog.service.js';
@@ -22,10 +22,7 @@ function asNameError(err) {
  * @param {object} [db]
  * @returns {Promise<Room|null>} thực thể Room, hoặc `null` nếu không có (người gọi tự kiểm tra `room.isUsable()` và chọn lỗi)
  */
-export const getRoomById = async (roomId, db = prisma) => {
-  const row = await db.room.findUnique({ where: { id: roomId } });
-  return row && new Room(row);
-};
+export const getRoomById = (roomId, db) => Room.getRoomById(roomId, db);
 
 /**
  * Thêm phòng vào rạp, kèm sơ đồ ghế theo mẫu — tất cả trong một transaction.
@@ -37,7 +34,7 @@ export async function createRoom({ cinemaId, name, template }) {
   if (!(await findCinemaById(cinemaId))) throw new AppError('NOT_FOUND', { message: 'Không tìm thấy rạp.' });
   try {
     return await runInTransaction(async (tx) => {
-      const room = await insertRoom({ cinemaId, name }, tx);
+      const room = await Room.insertRoom({ cinemaId, name }, tx);
       const seatCount = await seatService.createSeatsForRoom({ roomId: room.id, template }, tx);
       return toRoom(room, seatCount);
     });
@@ -61,7 +58,7 @@ export async function updateRoom({ roomId, name, isActive }) {
       if (isActive === false && current.isActive && (await showtimeService.roomHasUpcomingSales({ roomId }, tx))) {
         throw new AppError('RESOURCE_IN_USE', { message: 'Phòng còn suất sắp chiếu đã có người đặt vé. Hãy hủy / hoàn tiền các đơn đó trước khi ngưng phòng.' });
       }
-      const room = await updateRoomById(roomId, { name, isActive }, tx);
+      const room = await Room.updateRoomById(roomId, { name, isActive }, tx);
       return toRoom(room, await seatService.countSeatsOfRoom(roomId, tx));
     });
   } catch (err) {
@@ -81,23 +78,10 @@ export async function deleteRoom({ roomId }) {
     await showtimeService.withRoomLock(roomId, async (tx) => {
       if (await showtimeService.roomHasShowtimes({ roomId }, tx)) throw inUse();
       await seatService.removeSeatsOfRoom(roomId, tx);
-      await deleteRoomById(roomId, tx);
+      await Room.deleteRoomById(roomId, tx);
     });
   } catch (err) {
     if (err?.code === 'P2003') throw inUse(); // khóa ngoại chặn nếu suất chen vào đúng lúc xóa
     throw err;
   }
 }
-
-// =============================================================================================
-// TRUY VẤN NỘI BỘ (@internal) — bảng Room.
-// =============================================================================================
-
-/** @internal */
-export const insertRoom = ({ cinemaId, name }, db = prisma) => db.room.create({ data: { cinemaId, name } });
-
-/** Chỉ đổi các trường khác `undefined`. @internal */
-export const updateRoomById = (roomId, data, db = prisma) => db.room.update({ where: { id: roomId }, data });
-
-/** @internal */
-export const deleteRoomById = (roomId, db = prisma) => db.room.delete({ where: { id: roomId } });
