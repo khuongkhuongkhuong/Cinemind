@@ -9,7 +9,7 @@ const { prisma } = await import('../src/config/prisma.js');
 const { runInTransaction } = await import('../src/config/prisma.js');
 const ticketSvc = await import('../src/services/ticket.service.js');
 const orderSvc = await import('../src/services/order.service.js');
-const showtimeSvc = await import('../src/services/showtime.service.js');
+const { Showtime } = await import('../src/entities/index.js');
 
 const minute = 60_000;
 const DAY = 24 * 60 * minute;
@@ -25,7 +25,7 @@ before(async () => {
   seats = Object.fromEntries((await prisma.seat.findMany({ where: { roomId: room.id } })).map((s) => [`${s.row}${s.number}`, s]));
   const mkShowtime = (daysAhead) => {
     const start = new Date(Math.ceil((Date.now() + daysAhead * DAY) / (60 * minute)) * 60 * minute);
-    return showtimeSvc.insertShowtime({ movieId: movie.id, roomId: room.id, startTime: start, endTime: new Date(start.getTime() + 2 * 60 * minute), format: 'F2D', audio: 'SUBTITLE', basePrice: 80_000 });
+    return Showtime.insertShowtime({ movieId: movie.id, roomId: room.id, startTime: start, endTime: new Date(start.getTime() + 2 * 60 * minute), format: 'F2D', audio: 'SUBTITLE', basePrice: 80_000 });
   };
   showtime = await mkShowtime(110);
   showtime2 = await mkShowtime(112);

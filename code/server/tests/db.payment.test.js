@@ -6,11 +6,10 @@ import assert from 'node:assert/strict';
 
 process.env.NODE_ENV = 'test';
 const { prisma } = await import('../src/config/prisma.js');
-const { Payment } = await import('../src/entities/index.js');
+const { Payment, Showtime } = await import('../src/entities/index.js');
 const orderSvc = await import('../src/services/order.service.js');
 const promotionSvc = await import('../src/services/promotion.service.js');
 const userSvc = await import('../src/services/user.service.js');
-const showtimeSvc = await import('../src/services/showtime.service.js');
 
 const minute = 60_000;
 const DAY = 24 * 60 * minute;
@@ -27,7 +26,7 @@ before(async () => {
   await prisma.seat.createMany({ data: ['A1', 'A2', 'A3', 'A4'].map((l) => ({ roomId: room.id, row: l[0], number: Number(l[1]), type: 'STANDARD' })) });
   seats = Object.fromEntries((await prisma.seat.findMany({ where: { roomId: room.id } })).map((s) => [`${s.row}${s.number}`, s]));
   const start = new Date(Math.ceil((Date.now() + 110 * DAY) / (60 * minute)) * 60 * minute);
-  showtime = await showtimeSvc.insertShowtime({ movieId: movie.id, roomId: room.id, startTime: start, endTime: new Date(start.getTime() + 2 * 60 * minute), format: 'F2D', audio: 'SUBTITLE', basePrice: 80_000 });
+  showtime = await Showtime.insertShowtime({ movieId: movie.id, roomId: room.id, startTime: start, endTime: new Date(start.getTime() + 2 * 60 * minute), format: 'F2D', audio: 'SUBTITLE', basePrice: 80_000 });
   user = await prisma.user.create({ data: { email: `test-daopay-${RUN}-a@example.com`, passwordHash: 'x', fullName: 'Test A' } });
   other = await prisma.user.create({ data: { email: `test-daopay-${RUN}-b@example.com`, passwordHash: 'x', fullName: 'Test B' } });
 });

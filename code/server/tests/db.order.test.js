@@ -7,8 +7,7 @@ process.env.NODE_ENV = 'test';
 const { prisma } = await import('../src/config/prisma.js');
 const { runInTransaction } = await import('../src/config/prisma.js');
 const orderSvc = await import('../src/services/order.service.js');
-const { Seat } = await import('../src/entities/index.js');
-const showtimeSvc = await import('../src/services/showtime.service.js');
+const { Seat, Showtime } = await import('../src/entities/index.js');
 const comboSvc = await import('../src/services/combo.service.js');
 
 const minute = 60_000;
@@ -24,7 +23,7 @@ before(async () => {
   await prisma.seat.createMany({ data: ['A1', 'A2', 'A3', 'A4', 'A5'].map((l) => ({ roomId: room.id, row: l[0], number: Number(l[1]), type: 'STANDARD' })) });
   seats = Object.fromEntries((await prisma.seat.findMany({ where: { roomId: room.id } })).map((s) => [`${s.row}${s.number}`, s]));
   const start = new Date(Math.ceil((Date.now() + 100 * DAY) / (60 * minute)) * 60 * minute);
-  showtime = await showtimeSvc.insertShowtime({ movieId: movie.id, roomId: room.id, startTime: start, endTime: new Date(start.getTime() + 2 * 60 * minute), format: 'F2D', audio: 'SUBTITLE', basePrice: 80_000 });
+  showtime = await Showtime.insertShowtime({ movieId: movie.id, roomId: room.id, startTime: start, endTime: new Date(start.getTime() + 2 * 60 * minute), format: 'F2D', audio: 'SUBTITLE', basePrice: 80_000 });
   user = await prisma.user.create({ data: { email: `test-daobk-${RUN}-a@example.com`, passwordHash: 'x', fullName: 'Test A' } });
   other = await prisma.user.create({ data: { email: `test-daobk-${RUN}-b@example.com`, passwordHash: 'x', fullName: 'Test B' } });
 });
@@ -189,6 +188,6 @@ test('Seat (thực thể): findSeatsInRoom chỉ trả ghế thuộc ĐÚNG phò
   const foreign = await prisma.seat.findFirst({ where: { roomId: { not: room.id } } });
   const found = await Seat.findSeatsInRoom({ roomId: room.id, seatIds: [seatId('A1'), seatId('A2'), foreign.id] });
   assert.deepEqual(found.map((s) => `${s.row}${s.number}`).sort(), ['A1', 'A2']);
-  assert.equal((await showtimeSvc.getShowtimeById(showtime.id)).roomId, room.id);
-  assert.equal(await showtimeSvc.getShowtimeById('00000000-0000-4000-8000-000000000000'), null);
+  assert.equal((await Showtime.getShowtimeById(showtime.id)).roomId, room.id);
+  assert.equal(await Showtime.getShowtimeById('00000000-0000-4000-8000-000000000000'), null);
 });
