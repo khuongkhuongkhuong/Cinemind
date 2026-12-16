@@ -172,11 +172,11 @@ test('⭐ mọi hàm truy vấn (@internal trong service, static async trong th�
   assert.deepEqual(offenders, []);
 });
 
-test('⭐ bất biến giữ ghế: không dùng skipDuplicates khi chèn vé (nó lặng lẽ bỏ ghế trùng và gây bán trùng); vé chỉ được chèn bằng MỘT createMany trong ticket.service', () => {
-  assert.deepEqual(serviceFiles().filter((f) => /skipDuplicates/.test(code(f)) && /ticket\.createMany/.test(code(f))).map(rel), []);
-  assert.doesNotMatch(code(join(SRC, 'services', 'ticket.service.js')), /skipDuplicates/);
-  assert.match(code(join(SRC, 'services', 'ticket.service.js')), /ticket\.createMany/); // đúng là đang dùng createMany (trọng tài là UNIQUE (showtimeId, occupiedSeatId))
-  assert.deepEqual(files(SRC).filter((f) => !f.endsWith('ticket.service.js') && /ticket\.(createMany|create)\b/.test(code(f))).map(rel), []); // không nơi nào khác chèn vé
+test('⭐ bất biến giữ ghế: không dùng skipDuplicates khi chèn vé (nó lặng lẽ bỏ ghế trùng và gây bán trùng); vé chỉ được chèn bằng MỘT createMany trong ticket.entity (Ticket.insertTickets)', () => {
+  assert.deepEqual(files(SRC).filter((f) => /skipDuplicates/.test(code(f)) && /ticket\.createMany/.test(code(f))).map(rel), []);
+  assert.doesNotMatch(code(join(SRC, 'entities', 'ticket.entity.js')), /skipDuplicates/);
+  assert.match(code(join(SRC, 'entities', 'ticket.entity.js')), /ticket\.createMany/); // đúng là đang dùng createMany (trọng tài là UNIQUE (showtimeId, occupiedSeatId))
+  assert.deepEqual(files(SRC).filter((f) => !f.endsWith('ticket.entity.js') && /ticket\.(createMany|create)\b/.test(code(f))).map(rel), []); // không nơi nào khác chèn vé
 });
 
 test('⭐ bất biến giữ ghế: MỌI bước trong transaction giữ ghế (order.runHoldTransaction) gọi hàm truy vấn / service với cùng `tx`', () => {
@@ -193,7 +193,7 @@ test('⭐ bất biến giữ ghế: MỌI bước trong transaction giữ ghế 
   assert.ok(statements.some((st) => /ticketService\.holdTickets\(/.test(st)), 'phải giữ ghế qua ticketService.holdTickets');
 });
 
-test('⭐ ticket.service: mọi lệnh truy vấn ghi trong holdTickets / sellTicketsOfOrder / releaseTicketsOfOrders truyền `db` (để chạy chung transaction của order.service)', () => {
+test('⭐ ticket.service: mọi lệnh truy vấn (Ticket.*) trong holdTickets / sellTicketsOfOrder / releaseTicketsOfOrders / hasActiveSales truyền `db` (để chạy chung transaction của order.service)', () => {
   const src = code(join(SRC, 'services', 'ticket.service.js'));
   for (const name of ['holdTickets', 'sellTicketsOfOrder', 'releaseTicketsOfOrders', 'hasActiveSales']) {
     const start = src.indexOf(name);
@@ -264,9 +264,9 @@ test('⭐ schema.prisma có UNIQUE (showtimeId, occupiedSeatId) trên Ticket —
   if (existsSync(docs)) assert.equal(readFileSync(docs, 'utf8').replace(/\r\n/g, '\n'), schema.replace(/\r\n/g, '\n'));
 });
 
-test('⭐ occupiedSeatId CHỈ do ticket.service.js ghi / đọc trong src/ (cột kỹ thuật, luôn cùng câu lệnh với status); ticket.entity.js chỉ SOẠN dữ liệu (toSoldData), không ghi DB', () => {
-  assert.deepEqual(files(SRC).filter((f) => !/ticket\.(service|entity)\.js$/.test(f) && /occupiedSeatId/.test(code(f))).map(rel), []);
-  assert.match(code(join(SRC, 'services', 'ticket.service.js')), /occupiedSeatId/);
+test('⭐ occupiedSeatId CHỈ do ticket.entity.js ghi / đọc trong src/ (cột kỹ thuật, luôn cùng câu lệnh với status); ticket.service chỉ điều phối', () => {
+  assert.deepEqual(files(SRC).filter((f) => !/ticket\.entity\.js$/.test(f) && /occupiedSeatId/.test(code(f))).map(rel), []);
+  assert.match(code(join(SRC, 'entities', 'ticket.entity.js')), /occupiedSeatId/);
 });
 
 // ------------------------------------------------------------------ Lớp thực thể tự đọc / ghi bảng của mình (docs/04 mục 5.2, v1.34) ------------------------------------------------------------------
@@ -291,9 +291,9 @@ const ENTITY_OWNERS = {
 };
 // Thực thể ĐÃ chuyển hàm đọc / ghi từ service sang lớp thực thể (làm từng thực thể, thêm tên vào đây khi chuyển xong).
 // Với thực thể trong danh sách này: service phụ trách KHÔNG còn gọi prisma.<bảng> / tx.<bảng> / db.<bảng> cho bảng đó.
-const MIGRATED = ['seat', 'seatTypeSurcharge', 'priceRule', 'movie', 'room', 'user', 'emailCode', 'refreshToken', 'chatSession', 'chatMessage', 'payment', 'promotion', 'showtime'];
-// Service còn được gọi $queryRaw / $executeRaw (khóa tư vấn, SQL thô). Rút gọn dần khi chuyển lockUserOrders -> Order, SQL thô của vé -> Ticket (lockRoom đã chuyển sang Room).
-const RAW_SQL_SERVICES = ['order', 'ticket'];
+const MIGRATED = ['seat', 'seatTypeSurcharge', 'priceRule', 'movie', 'room', 'user', 'emailCode', 'refreshToken', 'chatSession', 'chatMessage', 'payment', 'promotion', 'showtime', 'ticket'];
+// Service còn được gọi $queryRaw / $executeRaw (khóa tư vấn, SQL thô). Rút gọn dần khi chuyển lockUserOrders -> Order, (lockRoom -> Room, SQL thô của vé -> Ticket đã chuyển).
+const RAW_SQL_SERVICES = ['order'];
 const TABLE_CALL = /\b(?:prisma|db|tx)\.(\w+)\.(?:find\w*|create\w*|update\w*|delete\w*|upsert|count|groupBy|aggregate)\b/g;
 
 test('entities/ (docs/04 v1.34): mỗi file thực thể được khai báo trong ENTITY_OWNERS; có thể import Prisma và dùng async, nhưng KHÔNG import service / controller / routes / ai / middlewares', () => {
