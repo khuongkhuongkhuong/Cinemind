@@ -134,4 +134,18 @@ export class Ticket {
   static async countActiveSalesOfShowtime({ showtimeId, now }, db = prisma) {
     return db.ticket.count({ where: { showtimeId, OR: [...takenWhere(now).OR, { order: { status: 'REFUND_PENDING' } }] } });
   }
+
+  /**
+   * Số vé "đã có người mua / giữ" của các suất CHƯA chiếu, còn mở, của một rạp: SOLD, HELD còn hạn, hoặc thuộc đơn REFUND_PENDING.
+   * @param {{ cinemaId: string, now: Date }} params
+   * @returns {Promise<number>}
+   */
+  static async countUpcomingSalesOfCinema({ cinemaId, now }, db = prisma) {
+    return db.ticket.count({
+      where: {
+        showtime: { status: 'OPEN', startTime: { gt: now }, room: { cinemaId } },
+        OR: [{ status: 'SOLD' }, { status: 'HELD', order: { expiresAt: { gt: now } } }, { order: { status: 'REFUND_PENDING' } }],
+      },
+    });
+  }
 }

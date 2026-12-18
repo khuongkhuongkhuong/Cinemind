@@ -52,4 +52,13 @@ export class Combo {
   static async deleteComboById(comboId, db = prisma) {
     return db.combo.delete({ where: { id: comboId } });
   }
+
+  /** Combo ĐANG BÁN cho khách xem, giá thấp trước. @returns {Promise<Combo[]>} */
+  static async listActiveCombos(db = prisma) {
+    return (await db.combo.findMany({
+      where: { isActive: true },
+      select: { id: true, name: true, description: true, price: true, imageUrl: true },
+      orderBy: { price: 'asc' },
+    })).map((r) => new Combo(r));
+  }
 }

@@ -411,3 +411,19 @@ export async function findShowtimes({ date, movieId, cinemaId, cityId, cityName,
     };
   });
 }
+
+/**
+ * Phim còn suất CHƯA chiếu, còn mở không? (chặn đổi thời lượng / ngừng chiếu)
+ * @param {{ movieId: string }} params
+ * @returns {Promise<boolean>}
+ */
+export async function hasUpcomingShowtimesOfMovie({ movieId }) {
+  return (await Showtime.countUpcomingOpenShowtimesOfMovie({ movieId, now: new Date() })) > 0;
+}
+
+/**
+ * Số suất của một phim (mọi trạng thái, kể cả đã qua / đã hủy).
+ * @param {{ movieId: string }} params
+ * @returns {Promise<number>}
+ */
+export const countShowtimesOfMovie = ({ movieId }) => Showtime.countShowtimesOfMovie(movieId);

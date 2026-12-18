@@ -71,10 +71,10 @@ const MODELS = {
   pricing: ['priceRule', 'seatTypeSurcharge'], auth: ['refreshToken'], user: ['user'], promotion: ['promotion'],
   movie: ['movie'], room: ['room'], combo: [], chat: ['chatSession', 'chatMessage'], emailCode: ['emailCode'],
   // Service quản trị / báo cáo ĐÃ chuyển: không còn truy vấn bảng nào trực tiếp, mọi truy vấn qua lớp thực thể (docs/04 v1.34).
-  adminPricing: [], adminPromotion: [], adminOrder: [], adminUser: [], adminCatalog: [], report: [],
+  adminPricing: [], adminPromotion: [], adminOrder: [], adminUser: [], adminCatalog: [], adminBanner: [], adminCinema: [], adminMovie: [], audit: [], catalog: [], report: [],
 };
 // Service còn truy vấn NHIỀU bảng bằng prisma trực tiếp (tồn đọng, docs/04 v1.26: admin*, report, audit, catalog). Thêm service mới => phải chọn một trong hai.
-const LEGACY_SERVICES = ['adminBanner', 'adminCinema', 'adminMovie', 'audit', 'catalog'];
+const LEGACY_SERVICES = [];
 const serviceName = (f) => basename(f).replace('.service.js', '');
 const serviceFiles = () => files(join(SRC, 'services'));
 
@@ -278,7 +278,7 @@ test('⭐ occupiedSeatId CHỈ do ticket.entity.js ghi / đọc trong src/ (cộ
 // Mỗi lớp thực thể: bảng (accessor Prisma) nó ĐƯỢC truy vấn + service phụ trách thực thể đó. Lớp thực thể chỉ truy vấn bảng của chính nó.
 const ENTITY_OWNERS = {
   showtime: { tables: ['showtime'], service: 'showtime' },
-  movie: { tables: ['movie'], service: 'movie' },
+  movie: { tables: ['movie', 'movieGenre'], service: 'movie' },
   room: { tables: ['room'], service: 'room' },
   seat: { tables: ['seat'], service: 'seat' },
   ticket: { tables: ['ticket'], service: 'ticket' },
@@ -294,10 +294,14 @@ const ENTITY_OWNERS = {
   chatMessage: { tables: ['chatMessage'], service: 'chat' },
   combo: { tables: ['combo'], service: 'combo' },
   genre: { tables: ['genre'], service: 'adminCatalog' },
+  city: { tables: ['city'], service: 'catalog' },
+  cinema: { tables: ['cinema'], service: 'catalog' },
+  banner: { tables: ['banner'], service: 'adminBanner' },
+  auditLog: { tables: ['auditLog'], service: 'audit' },
 };
 // Thực thể ĐÃ chuyển hàm đọc / ghi từ service sang lớp thực thể (làm từng thực thể, thêm tên vào đây khi chuyển xong).
 // Với thực thể trong danh sách này: service phụ trách KHÔNG còn gọi prisma.<bảng> / tx.<bảng> / db.<bảng> cho bảng đó.
-const MIGRATED = ['seat', 'seatTypeSurcharge', 'priceRule', 'movie', 'room', 'user', 'emailCode', 'refreshToken', 'chatSession', 'chatMessage', 'payment', 'promotion', 'showtime', 'ticket', 'order', 'combo', 'genre'];
+const MIGRATED = ['seat', 'seatTypeSurcharge', 'priceRule', 'movie', 'room', 'user', 'emailCode', 'refreshToken', 'chatSession', 'chatMessage', 'payment', 'promotion', 'showtime', 'ticket', 'order', 'combo', 'genre', 'city', 'cinema', 'banner', 'auditLog'];
 // Service còn được gọi $queryRaw / $executeRaw (khóa tư vấn, SQL thô). Đã rỗng: lockRoom -> Room, lockUserOrders -> Order, SQL thô của vé -> Ticket. Chỉ được rút gọn, không được nới.
 const RAW_SQL_SERVICES = [];
 const TABLE_CALL = /\b(?:prisma|db|tx)\.(\w+)\.(?:find\w*|create\w*|update\w*|delete\w*|upsert|count|groupBy|aggregate)\b/g;
@@ -341,6 +345,14 @@ test('SQL thô ($queryRaw / $executeRaw) chỉ nằm trong lớp thực thể ho
   assert.deepEqual(offenders, []);
   const stale = RAW_SQL_SERVICES.filter((n) => !/\$(?:queryRaw|executeRaw)/.test(code(join(SRC, 'services', n + '.service.js'))));
   assert.deepEqual(stale, [], 'đã hết SQL thô trong service này: xóa khỏi RAW_SQL_SERVICES');
+});
+
+test('⭐ (v1.35) KHÔNG nơi nào ngoài src/entities/ (và config/prisma.js) gọi prisma / db / tx .<bảng>.<thao tác> hay $queryRaw / $executeRaw / $transaction: mọi truy vấn nằm trong lớp thực thể', () => {
+  const offenders = files(SRC)
+    .filter((f) => !/[\\/]entities[\\/]/.test(f) && !f.endsWith('prisma.js'))
+    .filter((f) => new RegExp(TABLE_CALL.source).test(code(f)) || /\$(?:queryRaw|executeRaw|transaction)\b/.test(code(f)))
+    .map(rel);
+  assert.deepEqual(offenders, []);
 });
 
 test('⭐ controllers / routes / middlewares / validators / ai KHÔNG import lớp thực thể (chỉ service được dùng hàm truy vấn của thực thể)', () => {

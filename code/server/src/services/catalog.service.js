@@ -1,9 +1,7 @@
-import { prisma } from '../config/prisma.js';
 import { AppError } from '../utils/AppError.js';
+import { Movie, Genre, City, Cinema, Combo, Banner } from '../entities/index.js';
 import { escapeLike, removeAccents } from '../lib/text.js';
 import { buildMeta, toSkipTake } from '../utils/pagination.js';
-
-export const genreSelect = { genres: { select: { genre: { select: { id: true, name: true } } } } };
 
 /** Date (kiểu @db.Date) -> "YYYY-MM-DD" như hợp đồng API. */
 const dateOnly = (d) => d.toISOString().slice(0, 10);
@@ -41,20 +39,11 @@ export function toDetail(m) {
  * @returns {Promise<{ items: object[], meta: object }>}
  */
 export async function listMovies({ status, q, genreId, page, pageSize }) {
-  const where = {
-    ...(status && { status }),
-    ...(genreId && { genres: { some: { genreId } } }),
-    // searchKey đã là tên không dấu chữ thường -> chuẩn hóa từ khóa rồi tìm chuỗi con
-    ...(q && { searchKey: { contains: escapeLike(removeAccents(q.trim())) } }),
-  };
+  // searchKey đã là tên không dấu chữ thường -> chuẩn hóa từ khóa rồi tìm chuỗi con
+  const filter = { status, genreId, ...(q && { keyLike: escapeLike(removeAccents(q.trim())) }) };
   const [total, rows] = await Promise.all([
-    prisma.movie.count({ where }),
-    prisma.movie.findMany({
-      where,
-      orderBy: [{ releaseDate: 'desc' }, { title: 'asc' }], // title: thứ tự ổn định khi trùng ngày
-      ...toSkipTake({ page, pageSize }),
-      include: genreSelect,
-    }),
+    Movie.countMovies(filter),
+    Movie.listMoviesWithGenres(filter, toSkipTake({ page, pageSize })),
   ]);
   return { items: rows.map(toSummary), meta: buildMeta({ page, pageSize }, total) };
 }
@@ -66,16 +55,16 @@ export async function listMovies({ status, q, genreId, page, pageSize }) {
  * @throws {AppError} NOT_FOUND
  */
 export async function getMovieBySlug({ slug }) {
-  const m = await prisma.movie.findUnique({ where: { slug }, include: genreSelect });
+  const m = await Movie.getMovieWithGenresBySlug(slug);
   if (!m) throw new AppError('NOT_FOUND', { message: 'Không tìm thấy phim.' });
   return toDetail(m);
 }
 
 /** @returns {Promise<Array<{ id: string, name: string }>>} */
-export const listGenres = () => prisma.genre.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } });
+export const listGenres = () => Genre.listGenres();
 
 /** @returns {Promise<Array<{ id: string, name: string }>>} */
-export const listCities = () => prisma.city.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } });
+export const listCities = () => City.listCities();
 
 /**
  * Rạp đang hoạt động, có thể lọc theo thành phố.
@@ -83,35 +72,15 @@ export const listCities = () => prisma.city.findMany({ select: { id: true, name:
  * @returns {Promise<Array<{ id: string, name: string, address: string, cityId: string }>>}
  */
 export function listCinemas({ cityId } = {}) {
-  return prisma.cinema.findMany({
-    where: { isActive: true, ...(cityId && { cityId }) },
-    select: { id: true, name: true, address: true, cityId: true },
-    orderBy: { name: 'asc' },
-  });
+  return Cinema.listActiveCinemas({ cityId });
 }
 
 /** @returns {Promise<Array<{ id: string, name: string, description: string|null, price: number, imageUrl: string|null }>>} */
-export const listCombos = () =>
-  prisma.combo.findMany({
-    where: { isActive: true },
-    select: { id: true, name: true, description: true, price: true, imageUrl: true },
-    orderBy: { price: 'asc' },
-  });
+export const listCombos = () => Combo.listActiveCombos();
 
 /** Banner đang hoạt động và nằm trong khung thời gian hiển thị (nếu có). */
 export function listBanners() {
-  const now = new Date();
-  return prisma.banner.findMany({
-    where: {
-      isActive: true,
-      AND: [
-        { OR: [{ startAt: null }, { startAt: { lte: now } }] },
-        { OR: [{ endAt: null }, { endAt: { gte: now } }] },
-      ],
-    },
-    select: { id: true, title: true, imageUrl: true, linkUrl: true },
-    orderBy: { sortOrder: 'asc' },
-  });
+  return Banner.listActiveBanners(new Date());
 }
 
 // =============================================================================================
@@ -128,7 +97,7 @@ const norm = (s) => removeAccents(String(s ?? '').trim()).toLowerCase();
 export async function findCitiesByName(cityName) {
   const key = norm(cityName);
   if (!key) return [];
-  const cities = await prisma.city.findMany({ select: { id: true, name: true } });
+  const cities = await City.findAllCities();
   return cities.filter((c) => norm(c.name).includes(key));
 }
 
@@ -141,19 +110,15 @@ export async function findCitiesByName(cityName) {
 export async function searchMovies({ query, status, genre, limit = 10 } = {}) {
   let genreIds;
   if (genre) {
-    const genres = await prisma.genre.findMany({ select: { id: true, name: true } });
+    const genres = await Genre.findAllGenres();
     genreIds = genres.filter((g) => norm(g.name).includes(norm(genre))).map((g) => g.id);
     if (genreIds.length === 0) return [];
   }
-  const rows = await prisma.movie.findMany({
-    where: {
-      ...(status && { status }),
-      ...(genreIds && { genres: { some: { genreId: { in: genreIds } } } }),
-      ...(query && { searchKey: { contains: escapeLike(removeAccents(query.trim())) } }),
-    },
-    orderBy: [{ releaseDate: 'desc' }, { title: 'asc' }],
+  const rows = await Movie.searchMoviesWithGenres({
+    status,
+    genreIds,
+    ...(query && { keyLike: escapeLike(removeAccents(query.trim())) }),
     take: Math.min(Math.max(1, limit), 20),
-    include: genreSelect,
   });
   return rows.map((m) => {
     const s = toSummary(m);
@@ -168,7 +133,7 @@ export async function searchMovies({ query, status, genre, limit = 10 } = {}) {
  * @throws {AppError} NOT_FOUND
  */
 export async function getMovieById({ movieId }) {
-  const m = await prisma.movie.findUnique({ where: { id: movieId }, include: genreSelect });
+  const m = await Movie.getMovieWithGenresById(movieId);
   if (!m) throw new AppError('NOT_FOUND', { message: 'Không tìm thấy phim.' });
   return toDetail(m);
 }
@@ -181,11 +146,7 @@ export async function getMovieById({ movieId }) {
 export async function listCinemasByCityName({ cityName }) {
   const cities = await findCitiesByName(cityName);
   if (cities.length === 0) return [];
-  const rows = await prisma.cinema.findMany({
-    where: { isActive: true, cityId: { in: cities.map((c) => c.id) } },
-    select: { id: true, name: true, address: true, cityId: true },
-    orderBy: { name: 'asc' },
-  });
+  const rows = await Cinema.listActiveCinemasInCities(cities.map((c) => c.id));
   const cityOf = new Map(cities.map((c) => [c.id, c.name]));
   return rows.map((r) => ({ ...r, cityName: cityOf.get(r.cityId) }));
 }
@@ -196,7 +157,7 @@ export async function listCinemasByCityName({ cityName }) {
  * @param {object} [db]
  * @returns {Promise<{ id: string }|null>}
  */
-export const findCinemaById = (cinemaId, db = prisma) => db.cinema.findUnique({ where: { id: cinemaId }, select: { id: true } });
+export const findCinemaById = (cinemaId, db) => Cinema.findCinemaById(cinemaId, db);
 
 /**
  * Rạp ĐANG HOẠT ĐỘNG theo id (rạp đã tắt coi như không có). Service khác (showtime) gọi hàm này.
@@ -204,5 +165,12 @@ export const findCinemaById = (cinemaId, db = prisma) => db.cinema.findUnique({ 
  * @param {object} [db]
  * @returns {Promise<{ id: string, name: string, address: string }|null>}
  */
-export const getActiveCinemaSummary = (cinemaId, db = prisma) =>
-  db.cinema.findFirst({ where: { id: cinemaId, isActive: true }, select: { id: true, name: true, address: true } });
+export const getActiveCinemaSummary = (cinemaId, db) => Cinema.getActiveCinemaSummary(cinemaId, db);
+
+/**
+ * Trong các id thể loại cho trước có bao nhiêu thể loại tồn tại (admin kiểm tra id hợp lệ khi gắn thể loại cho phim).
+ * @param {string[]} genreIds
+ * @param {object} [db]
+ * @returns {Promise<number>}
+ */
+export const countGenresByIds = (genreIds, db) => Genre.countGenresByIds(genreIds, db);

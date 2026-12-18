@@ -1,4 +1,4 @@
-import { prisma } from '../config/prisma.js';
+import { AuditLog } from '../entities/index.js';
 import { buildMeta, toSkipTake } from '../utils/pagination.js';
 
 /**
@@ -8,7 +8,7 @@ import { buildMeta, toSkipTake } from '../utils/pagination.js';
  * @returns {Promise<object>} dòng nhật ký vừa ghi
  */
 export function recordAudit({ actorId, action, entityType, entityId = null, details = null }) {
-  return prisma.auditLog.create({ data: { actorId, action, entityType, entityId, details: details ?? undefined } });
+  return AuditLog.insertAuditLog({ actorId, action, entityType, entityId, details });
 }
 
 /**
@@ -18,15 +18,10 @@ export function recordAudit({ actorId, action, entityType, entityId = null, deta
  *   actor: { id: string, fullName: string, email: string }|null, details: object|null }>, meta: object }>}
  */
 export async function listAuditLogs({ actorId, entityType, page, pageSize }) {
-  const where = { ...(actorId && { actorId }), ...(entityType && { entityType }) };
+  const filter = { actorId, entityType };
   const [total, rows] = await Promise.all([
-    prisma.auditLog.count({ where }),
-    prisma.auditLog.findMany({
-      where,
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      ...toSkipTake({ page, pageSize }),
-      include: { actor: { select: { id: true, fullName: true, email: true } } },
-    }),
+    AuditLog.countAuditLogs(filter),
+    AuditLog.findAuditLogs(filter, toSkipTake({ page, pageSize })),
   ]);
   const items = rows.map((r) => ({
     id: r.id, createdAt: r.createdAt, action: r.action, entityType: r.entityType, entityId: r.entityId, actor: r.actor, details: r.details,
