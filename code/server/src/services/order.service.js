@@ -397,6 +397,12 @@ export async function markPaid({ orderId, amount, now }, db) {
  */
 export const markRefundPending = (orderId, db) => Order.setOrderStatus(orderId, 'REFUND_PENDING', db);
 
+/** Số đơn đã gắn một mã khuyến mãi (cho admin xóa mã). @returns {Promise<number>} */
+export const countOrdersOfPromotion = (promotionId, db) => Order.countOrdersUsingPromotion(promotionId, db);
+
+/** Số dòng combo trong đơn của một combo (cho admin xóa combo). @returns {Promise<number>} */
+export const countOrdersOfCombo = (comboId, db) => Order.countOrderCombosOfCombo(comboId, db);
+
 // ---------------------------------------------------------------------------------------------
 // Soát vé (UC13, UC14) — thao tác của nhân viên trên Order đã thanh toán (chuyển từ ticket.service cũ).
 // ---------------------------------------------------------------------------------------------

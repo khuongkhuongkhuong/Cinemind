@@ -64,4 +64,35 @@ export class Promotion {
   static async recordUsage(promotionId, db = prisma) {
     return (await db.promotion.updateMany({ where: { id: promotionId }, data: { usedCount: { increment: 1 } } })).count;
   }
+
+  /** Mọi mã khuyến mãi, mới nhất trước. @returns {Promise<Promotion[]>} */
+  static async listPromotions(db = prisma) {
+    return (await db.promotion.findMany({ orderBy: [{ startAt: 'desc' }, { code: 'asc' }] })).map((r) => new Promotion(r));
+  }
+
+  /** Thêm mã. UNIQUE `code` ở DB là trọng tài: trùng thì lỗi P2002 đi xuyên ra cho service dịch. @returns {Promise<Promotion>} */
+  static async insertPromotion(data, db = prisma) {
+    return new Promotion(await db.promotion.create({ data }));
+  }
+
+  /** @returns {Promise<Promotion|null>} */
+  static async getPromotionById(promotionId, db = prisma) {
+    const row = await db.promotion.findUnique({ where: { id: promotionId } });
+    return row && new Promotion(row);
+  }
+
+  /** Mã có tồn tại không (chỉ đọc `id`). @returns {Promise<boolean>} */
+  static async promotionExists(promotionId, db = prisma) {
+    return (await db.promotion.findUnique({ where: { id: promotionId }, select: { id: true } })) !== null;
+  }
+
+  /** Sửa mã (service quyết định trường nào đổi). @returns {Promise<Promotion>} */
+  static async updatePromotionById(promotionId, data, db = prisma) {
+    return new Promotion(await db.promotion.update({ where: { id: promotionId }, data }));
+  }
+
+  /** Xóa mã. */
+  static async deletePromotionById(promotionId, db = prisma) {
+    return db.promotion.delete({ where: { id: promotionId } });
+  }
 }

@@ -56,4 +56,10 @@ export class Room {
   static async lockRoom(tx, roomId) {
     return tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${roomId}))`;
   }
+
+  /** Phòng kèm rạp (chỉ id, tên) — cho sơ đồ ghế vật lý. @returns {Promise<Room|null>} */
+  static async getRoomWithCinema(roomId, db = prisma) {
+    const row = await db.room.findUnique({ where: { id: roomId }, select: { id: true, name: true, cinema: { select: { id: true, name: true } } } });
+    return row && new Room(row);
+  }
 }

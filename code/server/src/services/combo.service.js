@@ -1,4 +1,6 @@
-import { prisma } from '../config/prisma.js';
+import { Combo } from '../entities/index.js';
+
+// Service phụ trách thực thể Combo (docs/04 mục 5.2): hàm công khai là lớp bọc mỏng quanh hàm đọc/ghi của lớp `Combo`.
 
 /**
  * Các combo ĐANG BÁN trong danh sách id: id không tồn tại hoặc đã ngừng bán thì không có trong kết quả
@@ -7,4 +9,4 @@ import { prisma } from '../config/prisma.js';
  * @param {object} [db]
  * @returns {Promise<Array<{ id: string, name: string, price: number }>>}
  */
-export const getActiveCombos = (comboIds, db = prisma) => db.combo.findMany({ where: { id: { in: comboIds }, isActive: true } });
+export const getActiveCombos = (comboIds, db) => Combo.getActiveCombos(comboIds, db);

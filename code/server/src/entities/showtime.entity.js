@@ -219,4 +219,14 @@ export class Showtime {
   static async getShowtimeById(showtimeId, db = prisma) {
     return toShowtime(await db.showtime.findUnique({ where: { id: showtimeId } }));
   }
+
+  /** Số suất CÒN MỞ và CHƯA chiếu của một phim (chặn đổi thời lượng / ngừng chiếu). @param {{ movieId: string, now: Date }} params @returns {Promise<number>} */
+  static async countUpcomingOpenShowtimesOfMovie({ movieId, now }, db = prisma) {
+    return db.showtime.count({ where: { movieId, status: 'OPEN', startTime: { gt: now } } });
+  }
+
+  /** Số suất của một phim, mọi trạng thái (phim đã có lịch chiếu thì không xóa). @returns {Promise<number>} */
+  static async countShowtimesOfMovie(movieId, db = prisma) {
+    return db.showtime.count({ where: { movieId } });
+  }
 }

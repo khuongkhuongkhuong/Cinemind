@@ -1,6 +1,6 @@
 # 04 — Hợp đồng API (API Contract)
 
-> Phiên bản: 1.34 — cập nhật 16/12/2026 (xem mục 6) · Hệ thống: **Cinemind**
+> Phiên bản: 1.35 — cập nhật 18/12/2026 (xem mục 6) · Hệ thống: **Cinemind**
 > Đây là **bản cam kết** giữa Backend (Người A) và Frontend (Người B). Muốn đổi bất kỳ điều gì: thống nhất với người kia → sửa file này **trước** → rồi mới sửa code.
 
 ## 1. Quy ước chung
@@ -542,7 +542,7 @@ flowchart LR
 - Cập nhật có điều kiện (`updateMany` + kiểm `count`: soát vé, giành giao dịch IPN, hủy đơn) trả về `count`; phần nghiệp vụ (service) quyết định nghĩa của `count = 0`. **Giữ nguyên thân hàm khi chuyển** — các cơ chế chống tranh chấp (UNIQUE `Ticket(showtimeId, occupiedSeatId)`, UPDATE có điều kiện, khóa tư vấn) không đổi.
 - Lỗi của CSDL (vd `P2002` khi vi phạm UNIQUE) **đi xuyên qua hàm truy vấn** và được hàm nghiệp vụ của service bắt để dịch sang `AppError`.
 - Transaction: `runInTransaction(work, options)` nằm ở `config/prisma.js`; không ai gọi `prisma.$transaction` trực tiếp.
-- **Chuyển theo từng thực thể** (test kiến trúc giữ danh sách `MIGRATED`): thực thể đã chuyển thì mọi truy vấn của bảng đó nằm trong lớp thực thể; thực thể chưa chuyển còn theo quy ước v1.26 (hàm `@internal` trong service). Các service `admin*`, `report`, `audit`, `catalog` còn truy vấn nhiều bảng bằng `prisma` trực tiếp (tồn đọng, chưa bắt buộc).
+- **Đã chuyển hết (v1.35):** không service nào còn gọi `prisma.<bảng>` / `tx.<bảng>` / `$queryRaw` / `$executeRaw`; mọi truy vấn nằm trong lớp thực thể (test kiến trúc kiểm toàn bộ `src/` ngoài `entities/`). Các service `admin*`, `report`, `audit`, `catalog` gọi hàm của lớp thực thể; khi cần bảng thuộc miền khác thì gọi hàm public của service đó (vd `adminPromotion` đếm đơn qua `order.service.countOrdersOfPromotion`). Hàm đọc có `select` riêng cho trang quản trị trả dữ liệu thô (không dựng thực thể) khi thực thể có `toJSON` làm mất trường (vd `User`).
 
 **Quy tắc trách nhiệm của service (v1.24 — theo nhận xét GVHD 18/11: "lớp showtime gọi nhiều hàm không liên quan showtime"):**
 - Mỗi service **phụ trách một thực thể** (kèm thành phần hợp thành nếu có) và **tên service = tên thực thể**. Service **chỉ dùng hàm truy vấn của lớp thực thể mình phụ trách** (cột "Bảng (model) được truy vấn" bên dưới là các bảng của những thực thể đó).
@@ -565,7 +565,8 @@ flowchart LR
 | `movie.service` | `Movie` | — |
 | `room.service` | `Room` — thêm / sửa / xóa phòng (v1.29) | `catalog` (rạp), `seat`, `showtime` |
 | `chat.service` | `ChatSession`, `ChatMessage` (thành phần hợp thành của phiên) | `order` (qua `ai/tools.js`: `showtime`, `seat`, `order`, `payment`) |
-| `catalog.service` | `Cinema` (và đọc phim, thành phố, thể loại — tồn đọng) | — |
+| `catalog.service` | `Cinema`, `City`, danh mục phim / thể loại / combo / banner cho khách (đọc) | — |
+| `adminCatalog.service`, `adminBanner.service`, `adminCinema.service`, `adminMovie.service`, `adminPricing.service`, `adminPromotion.service`, `adminOrder.service`, `adminUser.service`, `report.service`, `audit.service` | Quản trị: `Genre`, `Combo`, `Banner`, `Cinema`, `Movie`, `PriceRule` / `SeatTypeSurcharge`, `Promotion`, `Order`, `User`, `AuditLog`; báo cáo doanh thu | `order`, `showtime`, `ticket`, `auth`, `catalog` |
 
 > Vì service không phụ thuộc HTTP, AI Agent gọi thẳng `orderService.holdSeats({ userId, showtimeId, seatIds })` y như controller (NFR-18).
 
@@ -730,3 +731,4 @@ Bên trong mỗi phía, chia **theo nhóm chức năng** (mỗi nhóm một file
 | 11/12/2026 | 1.32 | Mục 5.2: thêm thư mục `server/src/entities/` — lớp thực thể (Showtime, Movie, Room, Seat, Ticket, SeatTypeSurcharge, PriceRule… làm theo đợt) có hàm nghiệp vụ thuần; service tạo đối tượng thực thể ngay trong hàm truy vấn của mình và gọi hàm của thực thể thay cho hàm tính toán cũ (theo nhận xét GVHD về biểu đồ tuần tự: "lớp này phải thực hiện hàm nào đó"). Không đổi endpoint, request, response, mã lỗi | Theo YeuCau_Code_LopThucThe |
 | 14/12/2026 | 1.33 | Mục 2.7: `phone` của rạp nhận 10 hoặc 11 chữ số (trước chỉ 10, khiến không lưu được rạp có số máy bàn). Chỉ nới quy tắc, không phá client cũ | Người A + B |
 | 16/12/2026 | 1.34 | Mục 5.2: **chuyển hàm đọc / ghi bảng từ service sang lớp thực thể** (`static async`, tham số cuối `db = prisma`, giữ nguyên thân hàm và các cơ chế chống tranh chấp); service giữ nghiệp vụ, transaction, điều phối, dịch lỗi; thực thể được import Prisma, chỉ truy vấn bảng của mình. Làm theo từng thực thể. Theo nhận xét GVHD về biểu đồ tuần tự ("lớp này phải thực hiện hàm nào đó"). **Không đổi endpoint, request, response, mã lỗi** | Người A |
+| 18/12/2026 | 1.35 | Mục 5.2: **hoàn tất chuyển truy vấn sang lớp thực thể** — thêm 6 lớp `Combo`, `Genre`, `City`, `Cinema`, `Banner`, `AuditLog`; chuyển nốt truy vấn của `admin*`, `report`, `audit`, `catalog`, `combo`; `Movie` đọc / ghi cả bảng nối `MovieGenre`. Không service nào còn gọi Prisma trực tiếp. **Không đổi endpoint, request, response, mã lỗi** | Người A |

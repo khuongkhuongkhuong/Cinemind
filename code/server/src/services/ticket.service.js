@@ -94,3 +94,13 @@ export async function hasActiveSales({ showtimeId, now = new Date() }, db) {
 export async function hasActiveSalesInShowtimes({ showtimeIds, now = new Date() }, db) {
   return (await Ticket.countActiveSalesOfShowtime({ showtimeId: { in: showtimeIds }, now }, db)) > 0;
 }
+
+/**
+ * Rạp có suất CHƯA chiếu, còn mở, đã có người mua / giữ vé không? (cùng định nghĩa "đã bán" với sửa / hủy suất)
+ * @param {{ cinemaId: string, now?: Date }} params
+ * @param {object} [db]
+ * @returns {Promise<boolean>}
+ */
+export async function hasUpcomingSalesInCinema({ cinemaId, now = new Date() }, db) {
+  return (await Ticket.countUpcomingSalesOfCinema({ cinemaId, now }, db)) > 0;
+}

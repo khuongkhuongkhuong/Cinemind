@@ -24,6 +24,22 @@ const ORDER_INCLUDE = {
   promotion: { select: { code: true, name: true } },
 };
 
+/**
+ * Điều kiện lọc đơn cho trang quản trị. `codeLike` / `textLike` là chuỗi ĐÃ thoát ký tự LIKE (service gọi `escapeLike`):
+ * khớp mã đơn, hoặc email / họ tên của khách (không phân biệt hoa-thường).
+ */
+const adminOrderWhere = ({ status, createdFrom, createdTo, codeLike, textLike }) => ({
+  ...(status && { status }),
+  ...((createdFrom || createdTo) && { createdAt: { ...(createdFrom && { gte: createdFrom }), ...(createdTo && { lt: createdTo }) } }),
+  ...(textLike && {
+    OR: [
+      { code: { contains: codeLike } },
+      { user: { email: { contains: textLike, mode: 'insensitive' } } },
+      { user: { fullName: { contains: textLike, mode: 'insensitive' } } },
+    ],
+  }),
+});
+
 /** Tạo thực thể Order từ dòng Prisma (giữ nguyên `null`). */
 const toOrder = (row) => (row ? new Order(row) : row);
 
@@ -357,5 +373,79 @@ export class Order {
         ...(exceptOrderId && { id: { not: exceptOrderId } }),
       },
     });
+  }
+
+  /** Số đơn đã gắn một mã khuyến mãi (mã đã dùng thì không xóa được). @returns {Promise<number>} */
+  static async countOrdersUsingPromotion(promotionId, db = prisma) {
+    return db.order.count({ where: { promotionId } });
+  }
+
+  /** Số đơn theo bộ lọc của trang quản trị. @param {{ status?: string, createdFrom?: Date, createdTo?: Date, codeLike?: string, textLike?: string }} filter */
+  static async countAdminOrders(filter, db = prisma) {
+    return db.order.count({ where: adminOrderWhere(filter) });
+  }
+
+  /**
+   * Một trang đơn cho trang quản trị, mới nhất trước, kèm khách, ghế và suất.
+   * @param {object} filter xem `countAdminOrders` @param {{ skip: number, take: number }} page
+   */
+  static async findAdminOrders(filter, { skip, take }, db = prisma) {
+    return db.order.findMany({
+      where: adminOrderWhere(filter),
+      orderBy: { createdAt: 'desc' },
+      skip,
+      take,
+      select: {
+        id: true, code: true, status: true, total: true, createdAt: true, paidAt: true, checkedInAt: true,
+        user: { select: { id: true, email: true, fullName: true } },
+        tickets: {
+          select: { seatLabel: true, showtime: { select: { startTime: true, movie: { select: { title: true } }, room: { select: { cinema: { select: { name: true } } } } } } },
+          orderBy: { seatLabel: 'asc' },
+        },
+      },
+    });
+  }
+
+  /** Đơn đầy đủ kèm khách và lịch sử giao dịch (để admin đối soát). @returns {Promise<Order|null>} */
+  static async getAdminOrderDetail(orderId, db = prisma) {
+    return toOrder(await db.order.findUnique({
+      where: { id: orderId },
+      include: {
+        ...ORDER_INCLUDE,
+        user: { select: { id: true, email: true, fullName: true, phone: true } },
+        payments: {
+          orderBy: { createdAt: 'asc' },
+          select: { id: true, txnRef: true, amount: true, status: true, bankCode: true, providerTxnNo: true, responseCode: true, createdAt: true, paidAt: true },
+        },
+      },
+    }));
+  }
+
+  /**
+   * ⭐ Ghi nhận ĐÃ HOÀN TIỀN: MỘT câu cập nhật có điều kiện (chỉ REFUND_PENDING -> REFUNDED, BR-31): hai admin bấm cùng lúc thì chỉ một người count = 1.
+   * @returns {Promise<number>}
+   */
+  static async markRefundedIfPending(orderId, db = prisma) {
+    return (await db.order.updateMany({ where: { id: orderId, status: 'REFUND_PENDING' }, data: { status: 'REFUNDED' } })).count;
+  }
+
+  /**
+   * Đơn ĐÃ THANH TOÁN có `paidAt` trong [from, to), kèm số vé và (từ vé đầu) phim + rạp — để báo cáo doanh thu.
+   * @param {{ from: Date, to: Date }} range
+   */
+  static async findPaidOrdersForReport({ from, to }, db = prisma) {
+    return db.order.findMany({
+      where: { status: 'PAID', paidAt: { gte: from, lt: to } },
+      select: {
+        total: true, paidAt: true, _count: { select: { tickets: true } },
+        // Suất lấy từ vé đầu của đơn (mọi vé của một đơn cùng một suất).
+        tickets: { take: 1, select: { showtime: { select: { movie: { select: { id: true, title: true } }, room: { select: { cinema: { select: { id: true, name: true } } } } } } } },
+      },
+    });
+  }
+
+  /** Số dòng OrderCombo của một combo (combo đã từng bán thì không xóa). @returns {Promise<number>} */
+  static async countOrderCombosOfCombo(comboId, db = prisma) {
+    return db.orderCombo.count({ where: { comboId } });
   }
 }

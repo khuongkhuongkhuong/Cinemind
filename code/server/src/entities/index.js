@@ -1,4 +1,4 @@
-// Lớp thực thể (docs/04 mục 5.2, v1.34): dữ liệu + hàm nghiệp vụ + hàm đọc/ghi bảng của CHÍNH NÓ (static async, db = prisma). Không import service / controller; làm theo từng thực thể (xem MIGRATED trong tests/architecture.test.js).
+// Lớp thực thể (docs/04 mục 5.2, v1.34): dữ liệu + hàm nghiệp vụ + hàm đọc/ghi bảng của CHÍNH NÓ (static async, db = prisma). Không import service / controller; đã chuyển hết (v1.35), test kiến trúc kiểm toàn bộ src/ (tests/architecture.test.js).
 export { Showtime } from './showtime.entity.js';
 export { Movie } from './movie.entity.js';
 export { Room } from './room.entity.js';
@@ -14,3 +14,9 @@ export { EmailCode } from './emailCode.entity.js';
 export { RefreshToken } from './refreshToken.entity.js';
 export { ChatSession } from './chatSession.entity.js';
 export { ChatMessage } from './chatMessage.entity.js';
+export { Combo } from './combo.entity.js';
+export { Genre } from './genre.entity.js';
+export { City } from './city.entity.js';
+export { Cinema } from './cinema.entity.js';
+export { Banner } from './banner.entity.js';
+export { AuditLog } from './auditLog.entity.js';

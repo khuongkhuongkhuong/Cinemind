@@ -1,8 +1,6 @@
-import { prisma } from '../config/prisma.js';
 import { AppError } from '../utils/AppError.js';
 import { escapeLike } from '../lib/text.js';
 import { buildMeta, toSkipTake } from '../utils/pagination.js';
-import { orderInclude } from './order.service.js';
 import { Order } from '../entities/index.js';
 import { vnDayRange } from './showtime.service.js';
 
@@ -13,34 +11,15 @@ import { vnDayRange } from './showtime.service.js';
  */
 export async function listAdminOrders({ status, from, to, q, page, pageSize }) {
   const keyword = q?.trim();
-  const where = {
-    ...(status && { status }),
-    ...((from || to) && {
-      createdAt: { ...(from && { gte: vnDayRange(from).from }), ...(to && { lt: vnDayRange(to).to }) }, // `to` gồm cả ngày đó
-    }),
-    ...(keyword && {
-      OR: [
-        { code: { contains: escapeLike(keyword.toUpperCase()) } },
-        { user: { email: { contains: escapeLike(keyword), mode: 'insensitive' } } },
-        { user: { fullName: { contains: escapeLike(keyword), mode: 'insensitive' } } },
-      ],
-    }),
+  const filter = {
+    status,
+    createdFrom: from && vnDayRange(from).from,
+    createdTo: to && vnDayRange(to).to, // `to` gồm cả ngày đó
+    ...(keyword && { codeLike: escapeLike(keyword.toUpperCase()), textLike: escapeLike(keyword) }),
   };
   const [total, rows] = await Promise.all([
-    prisma.order.count({ where }),
-    prisma.order.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      ...toSkipTake({ page, pageSize }),
-      select: {
-        id: true, code: true, status: true, total: true, createdAt: true, paidAt: true, checkedInAt: true,
-        user: { select: { id: true, email: true, fullName: true } },
-        tickets: {
-          select: { seatLabel: true, showtime: { select: { startTime: true, movie: { select: { title: true } }, room: { select: { cinema: { select: { name: true } } } } } } },
-          orderBy: { seatLabel: 'asc' },
-        },
-      },
-    }),
+    Order.countAdminOrders(filter),
+    Order.findAdminOrders(filter, toSkipTake({ page, pageSize })),
   ]);
   const items = rows.map(({ tickets, ...o }) => {
     const { showtime } = tickets[0]; // suất lấy từ vé đầu (mọi vé của một đơn cùng một suất)
@@ -60,19 +39,9 @@ export async function listAdminOrders({ status, from, to, q, page, pageSize }) {
  * @throws {AppError} NOT_FOUND
  */
 export async function getAdminOrder({ orderId }) {
-  const order = await prisma.order.findUnique({
-    where: { id: orderId },
-    include: {
-      ...orderInclude,
-      user: { select: { id: true, email: true, fullName: true, phone: true } },
-      payments: {
-        orderBy: { createdAt: 'asc' },
-        select: { id: true, txnRef: true, amount: true, status: true, bankCode: true, providerTxnNo: true, responseCode: true, createdAt: true, paidAt: true },
-      },
-    },
-  });
+  const order = await Order.getAdminOrderDetail(orderId);
   if (!order) throw new AppError('NOT_FOUND', { message: 'Không tìm thấy đơn hàng.' });
-  return { ...new Order(order).toDto(), createdAt: order.createdAt, user: order.user, payments: order.payments };
+  return { ...order.toDto(), createdAt: order.createdAt, user: order.user, payments: order.payments };
 }
 
 /**
@@ -84,12 +53,9 @@ export async function getAdminOrder({ orderId }) {
  * @throws {AppError} NOT_FOUND | ORDER_NOT_PENDING (đơn không ở trạng thái chờ hoàn tiền)
  */
 export async function refundOrder({ orderId }) {
-  const { count } = await prisma.order.updateMany({
-    where: { id: orderId, status: 'REFUND_PENDING' },
-    data: { status: 'REFUNDED' },
-  });
+  const count = await Order.markRefundedIfPending(orderId);
   if (count === 0) {
-    const exists = await prisma.order.findUnique({ where: { id: orderId }, select: { id: true } });
+    const exists = await Order.findOrderStatus(orderId);
     if (!exists) throw new AppError('NOT_FOUND', { message: 'Không tìm thấy đơn hàng.' });
     throw new AppError('ORDER_NOT_PENDING', { message: 'Chỉ đơn đang chờ hoàn tiền mới ghi nhận hoàn tiền được.' });
   }
