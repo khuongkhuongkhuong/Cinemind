@@ -1,4 +1,4 @@
-import { prisma } from '../config/prisma.js';
+import { Order } from '../entities/index.js';
 import { AppError } from '../utils/AppError.js';
 import { toVnClock } from '../lib/time.js';
 import { vnDayRange } from './showtime.service.js';
@@ -33,14 +33,7 @@ export async function getRevenueReport({ from, to, groupBy }) {
   if (days.length === 0) throw new AppError('VALIDATION_ERROR', { details: { fields: { from: '`from` phải trước hoặc bằng `to`.' } } });
   if (days.length > MAX_RANGE_DAYS) throw new AppError('VALIDATION_ERROR', { details: { fields: { to: `Khoảng thời gian tối đa ${MAX_RANGE_DAYS} ngày.` } } });
 
-  const orders = await prisma.order.findMany({
-    where: { status: 'PAID', paidAt: { gte: vnDayRange(from).from, lt: vnDayRange(to).to } },
-    select: {
-      total: true, paidAt: true, _count: { select: { tickets: true } },
-      // Suất lấy từ vé đầu của đơn (mọi vé của một đơn cùng một suất).
-      tickets: { take: 1, select: { showtime: { select: { movie: { select: { id: true, title: true } }, room: { select: { cinema: { select: { id: true, name: true } } } } } } } },
-    },
-  });
+  const orders = await Order.findPaidOrdersForReport({ from: vnDayRange(from).from, to: vnDayRange(to).to });
 
   const groups = new Map();
   const add = (key, label, o) => {

@@ -37,4 +37,9 @@ export class SeatTypeSurcharge {
   static async getAllSurcharges(db = prisma) {
     return (await db.seatTypeSurcharge.findMany()).map((r) => new SeatTypeSurcharge(r));
   }
+
+  /** Ghi một ô phụ thu: có loại ghế thì sửa, chưa có thì thêm. @param {{ seatType: string, surcharge: number }} row */
+  static async upsertSurcharge({ seatType, surcharge }, db = prisma) {
+    return db.seatTypeSurcharge.upsert({ where: { seatType }, update: { surcharge }, create: { seatType, surcharge } });
+  }
 }

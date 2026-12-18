@@ -1,4 +1,5 @@
-import { prisma } from '../config/prisma.js';
+import { prisma, runInTransaction } from '../config/prisma.js';
+import { PriceRule, SeatTypeSurcharge } from '../entities/index.js';
 
 const FORMATS = ['F2D', 'F3D', 'IMAX'];
 const DAY_TYPES = ['WEEKDAY', 'WEEKEND'];
@@ -10,7 +11,7 @@ const SEAT_TYPES = ['STANDARD', 'VIP', 'COUPLE'];
  * @returns {Promise<{ priceRules: Array<{ format: string, dayType: string, basePrice: number }>, surcharges: Array<{ seatType: string, surcharge: number }> }>}
  */
 export async function getPricing(db = prisma) {
-  const [rules, surcharges] = await Promise.all([db.priceRule.findMany(), db.seatTypeSurcharge.findMany()]);
+  const [rules, surcharges] = await Promise.all([PriceRule.getAllPriceRules(db), SeatTypeSurcharge.getAllSurcharges(db)]);
   return {
     priceRules: FORMATS.flatMap((format) => DAY_TYPES.map((dayType) => {
       const r = rules.find((x) => x.format === format && x.dayType === dayType);
@@ -28,10 +29,10 @@ export async function getPricing(db = prisma) {
  */
 export async function applyPricing(tx, { priceRules, surcharges }) {
   for (const { format, dayType, basePrice } of priceRules) {
-    await tx.priceRule.upsert({ where: { format_dayType: { format, dayType } }, update: { basePrice }, create: { format, dayType, basePrice } });
+    await PriceRule.upsertPriceRule({ format, dayType, basePrice }, tx);
   }
   for (const { seatType, surcharge } of surcharges) {
-    await tx.seatTypeSurcharge.upsert({ where: { seatType }, update: { surcharge }, create: { seatType, surcharge } });
+    await SeatTypeSurcharge.upsertSurcharge({ seatType, surcharge }, tx);
   }
 }
 
@@ -45,6 +46,6 @@ export async function applyPricing(tx, { priceRules, surcharges }) {
  * @returns {Promise<object>} bảng giá sau khi cập nhật
  */
 export async function setPricing(data) {
-  await prisma.$transaction((tx) => applyPricing(tx, data));
+  await runInTransaction((tx) => applyPricing(tx, data));
   return getPricing();
 }

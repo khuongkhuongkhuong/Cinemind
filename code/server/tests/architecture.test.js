@@ -70,9 +70,11 @@ const MODELS = {
   showtime: ['showtime'], seat: ['seat'], ticket: ['ticket'], order: ['order', 'orderCombo'], payment: ['payment'],
   pricing: ['priceRule', 'seatTypeSurcharge'], auth: ['refreshToken'], user: ['user'], promotion: ['promotion'],
   movie: ['movie'], room: ['room'], combo: ['combo'], chat: ['chatSession', 'chatMessage'], emailCode: ['emailCode'],
+  // Service quản trị / báo cáo ĐÃ chuyển: không còn truy vấn bảng nào trực tiếp, mọi truy vấn qua lớp thực thể (docs/04 v1.34).
+  adminPricing: [], adminPromotion: [], adminOrder: [], report: [],
 };
 // Service còn truy vấn NHIỀU bảng bằng prisma trực tiếp (tồn đọng, docs/04 v1.26: admin*, report, audit, catalog). Thêm service mới => phải chọn một trong hai.
-const LEGACY_SERVICES = ['adminBanner', 'adminCatalog', 'adminCinema', 'adminMovie', 'adminOrder', 'adminPricing', 'adminPromotion', 'adminUser', 'audit', 'catalog', 'report'];
+const LEGACY_SERVICES = ['adminBanner', 'adminCatalog', 'adminCinema', 'adminMovie', 'adminUser', 'audit', 'catalog'];
 const serviceName = (f) => basename(f).replace('.service.js', '');
 const serviceFiles = () => files(join(SRC, 'services'));
 

@@ -1,5 +1,6 @@
-import { prisma } from '../config/prisma.js';
 import { AppError } from '../utils/AppError.js';
+import { Promotion } from '../entities/index.js';
+import { countOrdersOfPromotion } from './order.service.js';
 
 const fieldError = (field, message) => new AppError('VALIDATION_ERROR', { details: { fields: { [field]: message } } });
 const notFound = () => new AppError('NOT_FOUND', { message: 'Không tìm thấy mã khuyến mãi.' });
@@ -19,7 +20,7 @@ export function assertPromotionShape(p) {
 }
 
 /** Mọi mã khuyến mãi (kèm số lượt đã dùng), mới nhất trước. */
-export const listPromotions = () => prisma.promotion.findMany({ orderBy: [{ startAt: 'desc' }, { code: 'asc' }] });
+export const listPromotions = () => Promotion.listPromotions();
 
 /**
  * Tạo mã khuyến mãi. `code` được viết hoa (người dùng nhập không phân biệt hoa-thường) và duy nhất — UNIQUE ở DB là trọng tài.
@@ -30,7 +31,7 @@ export async function createPromotion(data) {
   const promo = { ...data, code: data.code.toUpperCase(), maxDiscount: data.maxDiscount ?? null, usageLimit: data.usageLimit ?? null };
   assertPromotionShape(promo);
   try {
-    return await prisma.promotion.create({ data: promo });
+    return await Promotion.insertPromotion(promo);
   } catch (err) {
     if (err.code === 'P2002') throw fieldError('code', 'Mã này đã tồn tại.');
     throw err;
@@ -43,19 +44,18 @@ export async function createPromotion(data) {
  * @throws {AppError} NOT_FOUND | VALIDATION_ERROR
  */
 export async function updatePromotion({ promotionId, ...changes }) {
-  const current = await prisma.promotion.findUnique({ where: { id: promotionId } });
+  const current = await Promotion.getPromotionById(promotionId);
   if (!current) throw notFound();
   const merged = { ...current, ...changes };
   assertPromotionShape(merged);
-  return prisma.promotion.update({ where: { id: promotionId }, data: changes });
+  return Promotion.updatePromotionById(promotionId, changes);
 }
 
 /** Mã đã được gắn vào đơn nào thì KHÔNG xóa (giữ lịch sử); hãy tắt (isActive = false). @throws {AppError} NOT_FOUND | RESOURCE_IN_USE */
 export async function deletePromotion({ promotionId }) {
-  const promo = await prisma.promotion.findUnique({ where: { id: promotionId }, select: { id: true } });
-  if (!promo) throw notFound();
-  if ((await prisma.order.count({ where: { promotionId } })) > 0) {
+  if (!(await Promotion.promotionExists(promotionId))) throw notFound();
+  if ((await countOrdersOfPromotion(promotionId)) > 0) {
     throw new AppError('RESOURCE_IN_USE', { message: 'Mã đã được dùng trong đơn hàng nên không xóa được. Hãy tắt mã.' });
   }
-  await prisma.promotion.delete({ where: { id: promotionId } });
+  await Promotion.deletePromotionById(promotionId);
 }

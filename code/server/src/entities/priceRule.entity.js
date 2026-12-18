@@ -29,4 +29,14 @@ export class PriceRule {
     const row = await db.priceRule.findUnique({ where: { format_dayType: { format, dayType } } });
     return row && new PriceRule(row);
   }
+
+  /** Toàn bộ bảng giá gốc (BR-12). @returns {Promise<PriceRule[]>} */
+  static async getAllPriceRules(db = prisma) {
+    return (await db.priceRule.findMany()).map((r) => new PriceRule(r));
+  }
+
+  /** Ghi một ô bảng giá gốc: có (format, dayType) thì sửa, chưa có thì thêm. @param {{ format: string, dayType: string, basePrice: number }} rule */
+  static async upsertPriceRule({ format, dayType, basePrice }, db = prisma) {
+    return db.priceRule.upsert({ where: { format_dayType: { format, dayType } }, update: { basePrice }, create: { format, dayType, basePrice } });
+  }
 }
