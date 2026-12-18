@@ -225,3 +225,11 @@ export async function changePassword({ userId, currentPassword, newPassword }) {
   const { refreshToken } = await issueTokens(user);
   return { refreshToken };
 }
+
+/**
+ * Thu hồi MỌI refresh token còn hiệu lực của một user (khóa tài khoản). Gọi trong transaction của người gọi (truyền `tx`).
+ * @param {string} userId
+ * @param {object} [db]
+ * @returns {Promise<number>} số token đã thu hồi
+ */
+export const revokeAllTokensOfUser = (userId, db) => RefreshToken.revokeAllOfUser({ userId, now: new Date() }, db);

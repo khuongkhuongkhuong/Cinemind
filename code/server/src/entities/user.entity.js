@@ -7,6 +7,20 @@ import { prisma } from '../config/prisma.js';
  * ⚠ `passwordHash` chỉ để service kiểm mật khẩu. `toJSON()` và `toPublicUser()` KHÔNG BAO GIỜ chứa nó,
  * nên lỡ `res.json(user)` cũng không lộ.
  */
+/** Các trường tài khoản trả cho trang quản trị (KHÔNG có passwordHash). */
+const ADMIN_USER_SELECT = { id: true, email: true, fullName: true, phone: true, role: true, points: true, isActive: true, createdAt: true };
+
+/** Điều kiện lọc tài khoản cho trang quản trị. `like` là chuỗi ĐÃ thoát ký tự LIKE (service gọi `escapeLike`): khớp email hoặc họ tên, không phân biệt hoa-thường. */
+const adminUserWhere = ({ role, like }) => ({
+  ...(role && { role }),
+  ...(like && {
+    OR: [
+      { email: { contains: like, mode: 'insensitive' } },
+      { fullName: { contains: like, mode: 'insensitive' } },
+    ],
+  }),
+});
+
 export class User {
   /** @param {object} data các trường của bảng User */
   constructor(data) {
@@ -127,5 +141,41 @@ export class User {
    */
   static async getAccountState({ userId }, db = prisma) {
     return db.user.findUnique({ where: { id: userId }, select: { role: true, isActive: true } });
+  }
+
+  /**
+   * Khóa tư vấn toàn cục cho mọi thay đổi quyền / khóa tài khoản của admin, đến hết transaction: để "luôn còn ít nhất một admin"
+   * đúng cả khi hai admin cùng lúc hạ quyền lẫn nhau.
+   */
+  static async lockAdminUsers(db = prisma) {
+    return db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('admin-users'))`;
+  }
+
+  /** Số tài khoản theo bộ lọc của trang quản trị. @param {{ role?: string, like?: string }} filter */
+  static async countUsers(filter, db = prisma) {
+    return db.user.count({ where: adminUserWhere(filter) });
+  }
+
+  /**
+   * Một trang tài khoản cho trang quản trị, mới nhất trước. KHÔNG có passwordHash (dữ liệu thô theo `ADMIN_USER_SELECT`, không dựng `User` vì `toJSON` sẽ bỏ bớt trường).
+   * @param {{ role?: string, like?: string }} filter @param {{ skip: number, take: number }} page
+   */
+  static async findUsers(filter, { skip, take }, db = prisma) {
+    return db.user.findMany({ where: adminUserWhere(filter), orderBy: { createdAt: 'desc' }, skip, take, select: ADMIN_USER_SELECT });
+  }
+
+  /** Tạo tài khoản NHÂN VIÊN. UNIQUE(email) là trọng tài: trùng thì P2002 đi xuyên ra. @returns {Promise<object>} theo `ADMIN_USER_SELECT` */
+  static async createStaffUser({ email, passwordHash, fullName, phone }, db = prisma) {
+    return db.user.create({ data: { email, passwordHash, fullName, phone: phone ?? null, role: 'STAFF' }, select: ADMIN_USER_SELECT });
+  }
+
+  /** Số admin đang hoạt động KHÁC `userId`. @returns {Promise<number>} */
+  static async countOtherActiveAdmins(userId, db = prisma) {
+    return db.user.count({ where: { role: 'ADMIN', isActive: true, id: { not: userId } } });
+  }
+
+  /** Đổi vai trò và / hoặc khóa-mở tài khoản (`data` chỉ gồm trường cần đổi). @returns {Promise<object>} theo `ADMIN_USER_SELECT` */
+  static async updateRoleAndActive(userId, data, db = prisma) {
+    return db.user.update({ where: { id: userId }, data, select: ADMIN_USER_SELECT });
   }
 }

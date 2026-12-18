@@ -1,10 +1,11 @@
-import { prisma } from '../config/prisma.js';
+import { runInTransaction } from '../config/prisma.js';
+import { User } from '../entities/index.js';
+import { revokeAllTokensOfUser } from './auth.service.js';
 import { AppError } from '../utils/AppError.js';
 import { hashPassword } from '../lib/password.js';
 import { escapeLike } from '../lib/text.js';
 import { buildMeta, toSkipTake } from '../utils/pagination.js';
 
-const userSelect = { id: true, email: true, fullName: true, phone: true, role: true, points: true, isActive: true, createdAt: true };
 const forbidden = (message) => new AppError('FORBIDDEN', { message });
 
 /**
@@ -13,18 +14,10 @@ const forbidden = (message) => new AppError('FORBIDDEN', { message });
  */
 export async function listUsers({ q, role, page, pageSize }) {
   const keyword = q?.trim();
-  const where = {
-    ...(role && { role }),
-    ...(keyword && {
-      OR: [
-        { email: { contains: escapeLike(keyword), mode: 'insensitive' } },
-        { fullName: { contains: escapeLike(keyword), mode: 'insensitive' } },
-      ],
-    }),
-  };
+  const filter = { role, ...(keyword && { like: escapeLike(keyword) }) };
   const [total, items] = await Promise.all([
-    prisma.user.count({ where }),
-    prisma.user.findMany({ where, orderBy: { createdAt: 'desc' }, ...toSkipTake({ page, pageSize }), select: userSelect }),
+    User.countUsers(filter),
+    User.findUsers(filter, toSkipTake({ page, pageSize })),
   ]);
   return { items, meta: buildMeta({ page, pageSize }, total) };
 }
@@ -39,7 +32,7 @@ export async function createStaff({ email, password, fullName, phone }) {
   const passwordHash = await hashPassword(password);
   try {
     // Ghi thẳng, để UNIQUE(email) quyết định (không check-then-insert).
-    return await prisma.user.create({ data: { email, passwordHash, fullName, phone: phone ?? null, role: 'STAFF' }, select: userSelect });
+    return await User.createStaffUser({ email, passwordHash, fullName, phone });
   } catch (err) {
     if (err.code === 'P2002') throw new AppError('EMAIL_EXISTS');
     throw err;
@@ -57,7 +50,7 @@ export async function createStaff({ email, password, fullName, phone }) {
  * @throws {AppError} NOT_FOUND | FORBIDDEN
  */
 export async function applyUserUpdate(tx, { actorId, userId, role, isActive }) {
-  const target = await tx.user.findUnique({ where: { id: userId } });
+  const target = await User.getUserById(userId, tx);
   if (!target) throw new AppError('NOT_FOUND', { message: 'Không tìm thấy tài khoản.' });
 
   const roleChanges = role !== undefined && role !== target.role;
@@ -66,16 +59,12 @@ export async function applyUserUpdate(tx, { actorId, userId, role, isActive }) {
 
   const stopsBeingActiveAdmin = target.role === 'ADMIN' && target.isActive && (roleChanges || locks);
   if (stopsBeingActiveAdmin) {
-    const others = await tx.user.count({ where: { role: 'ADMIN', isActive: true, id: { not: userId } } });
+    const others = await User.countOtherActiveAdmins(userId, tx);
     if (others === 0) throw forbidden('Hệ thống phải còn ít nhất một quản trị viên đang hoạt động.');
   }
 
-  const updated = await tx.user.update({
-    where: { id: userId },
-    data: { ...(role !== undefined && { role }), ...(isActive !== undefined && { isActive }) },
-    select: userSelect,
-  });
-  if (locks) await tx.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
+  const updated = await User.updateRoleAndActive(userId, { ...(role !== undefined && { role }), ...(isActive !== undefined && { isActive }) }, tx);
+  if (locks) await revokeAllTokensOfUser(userId, tx);
   return updated;
 }
 
@@ -88,8 +77,8 @@ export async function applyUserUpdate(tx, { actorId, userId, role, isActive }) {
  * @throws {AppError} NOT_FOUND | FORBIDDEN
  */
 export function updateUser(params) {
-  return prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('admin-users'))`;
+  return runInTransaction(async (tx) => {
+    await User.lockAdminUsers(tx);
     return applyUserUpdate(tx, params);
   }, { maxWait: 10_000, timeout: 15_000 });
 }
