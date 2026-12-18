@@ -13,6 +13,8 @@ describe('safeReturnUrl — chống open redirect sau khi đăng nhập', () => 
     ['javascript:', 'javascript:alert(1)'],
     ['data:', 'data:text/html,<script>1</script>'],
     ['dùng dấu gạch ngược (trình duyệt coi như /)', '/\trang-gia-mao.com'],
+    ['dấu gạch ngược thật (GHSA-wrjc-x8rr-h8h6)', '/\\trang-gia-mao.com'],
+    ['tab chen vào đầu đường dẫn (GHSA-7m2v-44vx-v55w)', '/\t/trang-gia-mao.com'],
     ['không bắt đầu bằng /', 'me/tickets'],
     ['ký tự điều khiển', '/a\nb'],
     ['rỗng', ''],
