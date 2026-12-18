@@ -69,12 +69,12 @@ test('services có import Prisma là bình thường, nhưng KHÔNG import từ 
 const MODELS = {
   showtime: ['showtime'], seat: ['seat'], ticket: ['ticket'], order: ['order', 'orderCombo'], payment: ['payment'],
   pricing: ['priceRule', 'seatTypeSurcharge'], auth: ['refreshToken'], user: ['user'], promotion: ['promotion'],
-  movie: ['movie'], room: ['room'], combo: ['combo'], chat: ['chatSession', 'chatMessage'], emailCode: ['emailCode'],
+  movie: ['movie'], room: ['room'], combo: [], chat: ['chatSession', 'chatMessage'], emailCode: ['emailCode'],
   // Service quản trị / báo cáo ĐÃ chuyển: không còn truy vấn bảng nào trực tiếp, mọi truy vấn qua lớp thực thể (docs/04 v1.34).
-  adminPricing: [], adminPromotion: [], adminOrder: [], adminUser: [], report: [],
+  adminPricing: [], adminPromotion: [], adminOrder: [], adminUser: [], adminCatalog: [], report: [],
 };
 // Service còn truy vấn NHIỀU bảng bằng prisma trực tiếp (tồn đọng, docs/04 v1.26: admin*, report, audit, catalog). Thêm service mới => phải chọn một trong hai.
-const LEGACY_SERVICES = ['adminBanner', 'adminCatalog', 'adminCinema', 'adminMovie', 'audit', 'catalog'];
+const LEGACY_SERVICES = ['adminBanner', 'adminCinema', 'adminMovie', 'audit', 'catalog'];
 const serviceName = (f) => basename(f).replace('.service.js', '');
 const serviceFiles = () => files(join(SRC, 'services'));
 
@@ -292,10 +292,12 @@ const ENTITY_OWNERS = {
   refreshToken: { tables: ['refreshToken'], service: 'auth' },
   chatSession: { tables: ['chatSession'], service: 'chat' },
   chatMessage: { tables: ['chatMessage'], service: 'chat' },
+  combo: { tables: ['combo'], service: 'combo' },
+  genre: { tables: ['genre'], service: 'adminCatalog' },
 };
 // Thực thể ĐÃ chuyển hàm đọc / ghi từ service sang lớp thực thể (làm từng thực thể, thêm tên vào đây khi chuyển xong).
 // Với thực thể trong danh sách này: service phụ trách KHÔNG còn gọi prisma.<bảng> / tx.<bảng> / db.<bảng> cho bảng đó.
-const MIGRATED = ['seat', 'seatTypeSurcharge', 'priceRule', 'movie', 'room', 'user', 'emailCode', 'refreshToken', 'chatSession', 'chatMessage', 'payment', 'promotion', 'showtime', 'ticket', 'order'];
+const MIGRATED = ['seat', 'seatTypeSurcharge', 'priceRule', 'movie', 'room', 'user', 'emailCode', 'refreshToken', 'chatSession', 'chatMessage', 'payment', 'promotion', 'showtime', 'ticket', 'order', 'combo', 'genre'];
 // Service còn được gọi $queryRaw / $executeRaw (khóa tư vấn, SQL thô). Đã rỗng: lockRoom -> Room, lockUserOrders -> Order, SQL thô của vé -> Ticket. Chỉ được rút gọn, không được nới.
 const RAW_SQL_SERVICES = [];
 const TABLE_CALL = /\b(?:prisma|db|tx)\.(\w+)\.(?:find\w*|create\w*|update\w*|delete\w*|upsert|count|groupBy|aggregate)\b/g;

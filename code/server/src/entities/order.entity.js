@@ -443,4 +443,9 @@ export class Order {
       },
     });
   }
+
+  /** Số dòng OrderCombo của một combo (combo đã từng bán thì không xóa). @returns {Promise<number>} */
+  static async countOrderCombosOfCombo(comboId, db = prisma) {
+    return db.orderCombo.count({ where: { comboId } });
+  }
 }

@@ -14,3 +14,5 @@ export { EmailCode } from './emailCode.entity.js';
 export { RefreshToken } from './refreshToken.entity.js';
 export { ChatSession } from './chatSession.entity.js';
 export { ChatMessage } from './chatMessage.entity.js';
+export { Combo } from './combo.entity.js';
+export { Genre } from './genre.entity.js';

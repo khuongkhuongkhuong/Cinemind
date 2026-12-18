@@ -7,7 +7,7 @@ process.env.NODE_ENV = 'test';
 const { prisma } = await import('../src/config/prisma.js');
 const { runInTransaction } = await import('../src/config/prisma.js');
 const { Seat, Showtime, Order } = await import('../src/entities/index.js');
-const comboSvc = await import('../src/services/combo.service.js');
+const { Combo } = await import('../src/entities/index.js');
 
 const minute = 60_000;
 const DAY = 24 * 60 * minute;
@@ -166,11 +166,11 @@ test('tính lại tiền: getOrderForRecalc / getOrderLines đọc đủ dòng; 
   assert.equal((await Order.getOrderForRecalc(o.id)).promotion, null);
 });
 
-test('combo (lớp thực thể): findActiveCombosByIds bỏ combo ngừng bán / không tồn tại; deleteCombosOfOrder chỉ xóa của MỘT đơn; insertOrderCombos ghi giá đã chốt', async () => {
+test('combo (lớp thực thể): Combo.getActiveCombos bỏ combo ngừng bán / không tồn tại; deleteCombosOfOrder chỉ xóa của MỘT đơn; insertOrderCombos ghi giá đã chốt', async () => {
   const mkCombo = (tag, isActive) => prisma.combo.create({ data: { name: `TestCombo-${RUN}-${tag}`, price: 50_000, isActive } });
   const on = await mkCombo('on', true);
   const off = await mkCombo('off', false);
-  const found = await comboSvc.getActiveCombos([on.id, off.id, '00000000-0000-4000-8000-000000000000']);
+  const found = await Combo.getActiveCombos([on.id, off.id, '00000000-0000-4000-8000-000000000000']);
   assert.deepEqual(found.map((c) => c.id), [on.id]);
 
   const a = await mkOrder(user); const b = await mkOrder(other);
