@@ -1,7 +1,8 @@
-import { createContext, useCallback, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import * as authApi from '@/api/auth.api';
 import { refreshAccessToken } from '@/api/axios';
+import { announceSession, onSessionChanged } from '@/api/sessionChannel';
 import { hasSessionHint, onSessionExpired, setAccessToken, setSessionHint } from '@/api/tokenStore';
 
 export const AuthContext = createContext(null);
@@ -34,10 +35,12 @@ export function AuthProvider({ children }) {
   const queryClient = useQueryClient();
   const [state, setState] = useState({ status: 'loading', user: null });
 
+  const changedElsewhere = useRef(false); // tab khác đã đổi phiên: kết quả khôi phục phiên đang chờ là cũ, bỏ qua
+
   useEffect(() => {
     let alive = true;
     restoreSession().then((user) => {
-      if (alive) setState(user ? { status: 'authenticated', user } : { status: 'anonymous', user: null });
+      if (alive && !changedElsewhere.current) setState(user ? { status: 'authenticated', user } : { status: 'anonymous', user: null });
     });
     return () => { alive = false; };
   }, []);
@@ -49,11 +52,21 @@ export function AuthProvider({ children }) {
     setState({ status: 'anonymous', user: null });
   }), [queryClient]);
 
+  // Tab khác đăng nhập / đăng xuất: theo ngay, để màn hình không hiện một người mà thao tác bằng quyền người khác.
+  useEffect(() => onSessionChanged(({ user, accessToken }) => {
+    changedElsewhere.current = true;
+    setAccessToken(accessToken ?? null);
+    setState(user ? { status: 'authenticated', user } : { status: 'anonymous', user: null });
+    if (user) queryClient.resetQueries(); // bỏ dữ liệu người cũ và tải lại những gì đang hiện
+    else queryClient.clear();
+  }), [queryClient]);
+
   const finishLogin = useCallback(({ user, accessToken }) => {
     setAccessToken(accessToken);
     setSessionHint(true);
     queryClient.clear();
     setState({ status: 'authenticated', user });
+    announceSession({ user, accessToken });
     return user;
   }, [queryClient]);
 
@@ -70,6 +83,7 @@ export function AuthProvider({ children }) {
     setSessionHint(false);
     queryClient.clear();
     setState({ status: 'anonymous', user: null });
+    announceSession({ user: null });
   }, [queryClient]);
 
   /** Cập nhật thông tin người dùng sau khi sửa hồ sơ. */
