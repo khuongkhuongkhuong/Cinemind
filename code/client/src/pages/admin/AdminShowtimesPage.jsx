@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { errorMessage, fieldErrors, hasCode } from '@/api/errors';
-import { useAdminCinemas, useAdminShowtimes, useCancelShowtime, useCreateShowtime, useUpdateShowtime } from '@/hooks/useAdmin';
+import { useAdminCinemas, useAdminDayShowtimes, useAdminShowtimes,useCancelShowtime, useCreateShowtime, useUpdateShowtime } from '@/hooks/useAdmin';
 import { EMPTY_SHOWTIME, showtimeToBody, showtimeToForm, validateShowtime } from '@/lib/adminForms';
 import { formatDateTime, formatMoney, formatTime, vnDateKey } from '@/lib/format';
 import BulkShowtimeForm from '@/components/admin/BulkShowtimeForm';
@@ -70,9 +70,8 @@ function ShowtimeForm({ showtime, defaults, onClose, onCancelShowtime }) {
 /** Chế độ "Lịch theo phòng": một rạp, một ngày, xem hết các phòng cùng lúc. */
 function TimelineView({ cinemas, cinemaId, onCinema, date, onDate, onAdd, onOpen }) {
   const cinema = cinemas.find((c) => c.id === cinemaId);
-  // pageSize 100 là trần của API: đủ cho một rạp một ngày (12 phòng, khoảng 6-7 suất mỗi phòng).
-  // Không giữ dữ liệu của ngày / rạp trước trong lúc tải (placeholderData): lịch phải đúng với ô đang chọn.
-  const list = useAdminShowtimes({ cinemaId, date, page: 1, pageSize: 100 }, { enabled: Boolean(cinemaId && date), placeholderData: undefined });
+  // Lấy đủ mọi suất của ngày. Không giữ dữ liệu của ngày / rạp trước trong lúc tải: lịch phải đúng với ô đang chọn.
+  const list = useAdminDayShowtimes({ cinemaId, date }, { enabled: Boolean(cinemaId && date) });
   const shift = (days) => onDate(new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10));
 
   return (
@@ -93,7 +92,6 @@ function TimelineView({ cinemas, cinemaId, onCinema, date, onDate, onAdd, onOpen
                 <p className="text-sm text-ink-300" role="status">
                   {startingOn(list.data.items, date).filter((s) => s.status === 'OPEN' && cinema.rooms.some((r) => r.isActive && r.id === s.room.id)).length} suất đang mở. Bấm chỗ trống để thêm, bấm khối phim để sửa. Mỗi màu một phim, phần sọc xám cuối khối là 15 phút dọn phòng, 🎟 là số ghế đã đặt.
                 </p>
-                {list.data.meta.total > 100 && <p role="alert" className="text-sm text-red-300">Ngày này có hơn 100 suất, lịch chỉ hiện 100 suất đầu. Xem đủ ở chế độ Danh sách.</p>}
                 <ShowtimeTimeline rooms={cinema.rooms.filter((r) => r.isActive)} showtimes={list.data.items} date={date} onAdd={onAdd} onOpen={onOpen} />
               </>
             )}
