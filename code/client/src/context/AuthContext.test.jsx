@@ -81,6 +81,39 @@ describe('AuthProvider', () => {
     expect(hasSessionHint()).toBe(false);
   });
 
+  it('⭐ tab khác đăng nhập tài khoản khác hoặc đăng xuất: tab này theo ngay, không tự gọi refresh', async () => {
+    const otherTab = new BroadcastChannel('cinemind:auth');
+    mount(); // không có handler refresh: nếu tab này gọi server, MSW báo lỗi
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('anonymous'));
+
+    otherTab.postMessage({ user: { ...user, id: '2', fullName: 'Bình' }, accessToken: 'tok-tab-khac' });
+    await waitFor(() => expect(screen.getByTestId('name')).toHaveTextContent('Bình'));
+    expect(getAccessToken()).toBe('tok-tab-khac');
+
+    otherTab.postMessage({ user: null });
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('anonymous'));
+    expect(getAccessToken()).toBeNull();
+    otherTab.close();
+  });
+
+  it('đăng nhập và đăng xuất ở tab này được báo cho tab khác', async () => {
+    const otherTab = new BroadcastChannel('cinemind:auth');
+    const received = [];
+    otherTab.onmessage = (e) => received.push(e.data);
+    const u = userEvent.setup();
+    server.use(
+      http.post('/api/v1/auth/login', () => ok({ user, accessToken: 'tok-3' })),
+      http.post('/api/v1/auth/logout', () => new HttpResponse(null, { status: 204 })),
+    );
+    mount();
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('anonymous'));
+    await u.click(screen.getByText('login'));
+    await waitFor(() => expect(received).toContainEqual({ user, accessToken: 'tok-3' }));
+    await u.click(screen.getByText('logout'));
+    await waitFor(() => expect(received).toContainEqual({ user: null }));
+    otherTab.close();
+  });
+
   it('⭐ access token không bao giờ được ghi vào localStorage / sessionStorage', async () => {
     const u = userEvent.setup();
     server.use(http.post('/api/v1/auth/login', () => ok({ user, accessToken: 'tok-bi-mat-xyz' })));

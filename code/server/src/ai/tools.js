@@ -90,7 +90,7 @@ export const TOOLS = [
   },
   {
     name: 'get_seat_map', kind: 'read',
-    description: 'Xem tóm tắt ghế của một suất: còn bao nhiêu ghế mỗi loại, giá từng loại, danh sách ghế trống theo hàng. Để gợi ý chỗ ngồi hãy ưu tiên suggest_seats.',
+    description: 'Xem tóm tắt ghế của một suất: còn bao nhiêu ghế mỗi loại, giá từng loại, danh sách ghế trống theo hàng dạng { nhãn ghế: id ghế }. Khi khách chỉ đích danh ghế (vd A5), lấy đúng id của nhãn đó để gọi hold_seats, không tự đặt id. Để gợi ý chỗ ngồi hãy ưu tiên suggest_seats.',
     schema: z.object({ showtimeId: uuid('id của suất chiếu') }).strict(),
     run: async ({ input }) => {
       const map = await seats.getSeatMap(input);
@@ -99,7 +99,7 @@ export const TOOLS = [
       for (const s of map.seats) price[s.type] ??= s.price;
       for (const s of free) {
         byType[s.type] = (byType[s.type] ?? 0) + 1;
-        (byRow[s.row] ??= []).push(s.label);
+        (byRow[s.row] ??= {})[s.label] = s.id; // hold_seats cần id: chỉ đưa nhãn thì mô hình phải tự bịa id
       }
       return {
         showtimeId: map.showtime.id, isOpenForSale: map.showtime.isOpenForSale, movie: map.showtime.movie.title,

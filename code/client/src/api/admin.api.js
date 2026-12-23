@@ -13,6 +13,18 @@ export const deleteMovie = (id) => api.delete(`/admin/movies/${id}`).then(() => 
 
 // ---- Suất chiếu ----
 export const listAdminShowtimes = (params) => paged(api.get('/admin/showtimes', { params }));
+/** Đọc HẾT các trang (API trần 100 dòng / lần): lịch theo phòng cần đủ mọi suất của ngày, kể cả khi nhiều suất đã hủy. */
+export async function listAllAdminShowtimes(params) {
+  const items = [];
+  let res;
+  let page = 1;
+  do {
+    res = await listAdminShowtimes({ ...params, page, pageSize: 100 });
+    items.push(...res.items);
+    page += 1;
+  } while (page <= res.meta.totalPages);
+  return { items, meta: res.meta };
+}
 export const createShowtime = (body) => unwrap(api.post('/admin/showtimes', body));
 /** Tạo hàng loạt; `body.dryRun` = chỉ xem trước. */
 export const bulkShowtimes = (body) => unwrap(api.post('/admin/showtimes/bulk', body));

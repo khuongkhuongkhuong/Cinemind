@@ -22,6 +22,9 @@ export const useDeleteMovie = () => useInvalidatingMutation(adminApi.deleteMovie
 
 // Suất chiếu
 export const useAdminShowtimes = (params, options) => useListQuery('adminShowtimes', adminApi.listAdminShowtimes, params, options);
+/** Mọi suất của một rạp trong một ngày. Cùng "họ" khóa 'adminShowtimes' nên tạo / sửa / hủy xong tự làm mới. */
+export const useAdminDayShowtimes = ({ cinemaId, date }, options) =>
+  useQuery({ queryKey: ['adminShowtimes', 'day', cinemaId, date], queryFn: () => adminApi.listAllAdminShowtimes({ cinemaId, date }), ...options });
 /** Tạo hàng loạt: xem trước không đổi dữ liệu nên không cần làm mới danh sách. */
 export function useBulkShowtimes() {
   const queryClient = useQueryClient();
